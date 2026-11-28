@@ -52,6 +52,29 @@ impl std::str::FromStr for Side {
     }
 }
 
+/// The party that wrote a comment or an edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(utoipa::ToSchema)]
+pub enum Writer {
+    Author,
+    Reviewer,
+}
+
+impl Writer {
+    pub const ALL: [Writer; 2] = [Writer::Author, Writer::Reviewer];
+
+    /// The name of the writer, as the wire spells it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Writer::Author => "author",
+            Writer::Reviewer => "reviewer",
+        }
+    }
+}
+
 /// Where a comment is anchored: the change, or a place in a file.
 ///
 /// A file anchor sits in one version of the change: a revision, or the

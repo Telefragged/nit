@@ -28,8 +28,9 @@ pub mod wire;
 
 pub use document::{
     Document, Edit, Editor, LoadError, MergeError, ReplaceError, Run, SpliceError, UnknownVersion,
-    Update, Version, VersionError, Writer,
+    Update, Version, VersionError,
 };
+pub use nit_types::domain::Writer;
 pub use reference::{
     LineRange, LineRangeError, PlacedReference, Reference, ReferenceError, references,
 };

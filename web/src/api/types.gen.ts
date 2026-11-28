@@ -760,6 +760,11 @@ export type Start = "projection" | "log";
 export type Lifecycle = "active" | "merged" | "abandoned";
 
 /**
+ * The party that wrote a comment or an edit.
+ */
+export type Writer = "author" | "reviewer";
+
+/**
  * Where a comment is anchored: the change, or a place in a file.
  *
  * A file anchor sits in one version of the change: a revision, or the
