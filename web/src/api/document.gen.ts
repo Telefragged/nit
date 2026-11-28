@@ -7,6 +7,7 @@ import type {
   RevisionNumber,
   Side,
   Tags,
+  Thread,
   Writer,
 } from "./types.gen";
 
@@ -98,6 +99,38 @@ export type Run = {
 };
 
 /**
+ * The identity of a [`DocumentThread`] in its document. Its text form is the
+ * edit that started the thread, for example `41@7`.
+ *
+ * ```rust
+ * use nit_document::ThreadId;
+ *
+ * let id: ThreadId = "41@7".parse().unwrap();
+ * assert_eq!(id.to_string(), "41@7");
+ * assert!("41".parse::<ThreadId>().is_err());
+ * ```
+ */
+export type ThreadId = string;
+
+/**
+ * A range of the text of a document: the anchor of a thread.
+ *
+ * The range follows its characters through later edits of the text.
+ */
+export type TextRange = {
+  /**
+   * The first character of the range in the text. A position counts
+   * Unicode scalar values.
+   */
+  start: number;
+  /**
+   * The position after the last character of the range. It equals
+   * `start` when edits removed every character of the range.
+   */
+  end: number;
+};
+
+/**
  * The number of a document on a server.
  */
 export type DocumentNumber = number;
@@ -173,3 +206,8 @@ export type DocumentSubscription = {
  * this version of the document to the author.
  */
 export type DocumentSent = { document: DocumentNumber; version: Version };
+
+/**
+ * A thread of a document (`DocumentThread`).
+ */
+export type DocumentThread = Thread<ThreadId, TextRange>;

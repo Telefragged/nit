@@ -9,7 +9,7 @@ fn write_wire_types() {
     let mut out = String::from(
         "// @generated from crates/nit-document by `nix run .#gen-types` — DO NOT EDIT.\n\
          // Change the Rust types, then regenerate.\n\n\
-         import type {\n  AttachmentHash,\n  ChangeNumber,\n  RevisionNumber,\n  Side,\n  Tags,\n  Writer,\n} from \"./types.gen\";\n\n",
+         import type {\n  AttachmentHash,\n  ChangeNumber,\n  RevisionNumber,\n  Side,\n  Tags,\n  Thread,\n  Writer,\n} from \"./types.gen\";\n\n",
     );
     macro_rules! emit {
         ($($t:ty),* $(,)?) => {$({
@@ -27,6 +27,8 @@ fn write_wire_types() {
         crate::PlacedReference,
         crate::Version,
         crate::Run,
+        crate::ThreadId,
+        crate::TextRange,
         crate::wire::DocumentNumber,
         crate::wire::CreateDocument,
         crate::wire::DocumentSummary,
@@ -34,6 +36,10 @@ fn write_wire_types() {
         crate::wire::DocumentQuery,
         crate::wire::DocumentSubscription,
         crate::wire::DocumentSent,
+    );
+    out.push_str(
+        "/**\n * A thread of a document (`DocumentThread`).\n */\n\
+         export type DocumentThread = Thread<ThreadId, TextRange>;\n",
     );
     std::fs::write(path, out).expect("write document.gen.ts");
 }

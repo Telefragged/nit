@@ -27,8 +27,8 @@ mod tests;
 pub mod wire;
 
 pub use document::{
-    Document, Edit, Editor, LoadError, MergeError, ReplaceError, Run, SpliceError, UnknownVersion,
-    Update, Version, VersionError,
+    Document, DocumentThread, Edit, Editor, LoadError, MergeError, ReplaceError, Run, SpliceError,
+    TextRange, ThreadError, ThreadId, ThreadIdError, UnknownVersion, Update, Version, VersionError,
 };
 pub use nit_types::domain::Writer;
 pub use reference::{

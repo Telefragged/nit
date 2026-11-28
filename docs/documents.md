@@ -34,6 +34,12 @@ Every edit is a splice of the text. Two replicas that have the same edits have t
 - `tests/runs.rs` checks the runs of sequential and of concurrent edits, and the lines of a diff. The convergence property also compares the runs of the three replicas.
 - `Editor::splice` and `Document::merge` assert in every build that each edit has a writer. `Editor::splice` also asserts that the text changed only in the range of the splice.
 
+## Threads
+
+A thread is comments on a range of the text. Replicas store the threads in the snapshot, beside the text, so an update contains the comments and the edits of the text together. Each end of the range is a Loro cursor on a character, so the range follows its characters through later edits. The writer and the time of a comment are the writer and the time of the edit that added it. A thread can start on the text of an older version, because a cursor identifies a character and not a position. `Document::threads_at` returns the threads on the text of a version, with their ranges in that text.
+
+`tests/threads.rs` generates comments, replies, resolutions and splices on two replicas, and compares the threads after the exchange.
+
 ## Versions
 
 The history of a document is a list of runs. A run is a sequence of edits by one writer, with no edit of the other writer between them, and one run is one version of the document. `Document::runs` computes them from the edits of the snapshot.
