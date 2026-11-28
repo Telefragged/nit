@@ -1,17 +1,23 @@
 use std::collections::{BTreeSet, HashMap};
 
-use loro::cursor::Side;
+use loro::cursor::{Cursor, Side};
 use loro::{
-    Counter, ExportMode, Frontiers, ID, Lamport, LoroDoc, LoroText, LoroValue, PeerID,
-    VersionVector,
+    ContainerID, ContainerTrait, Counter, ExportMode, Frontiers, ID, Lamport, LoroDoc, LoroList,
+    LoroMap, LoroText, LoroValue, PeerID, ValueOrContainer, VersionVector,
 };
 use nit_types::diff::Line;
-use nit_types::domain::{LineKind, Writer};
+use nit_types::domain::{Comment, LineKind, Thread, Writer};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, DiffTag, TextDiff};
 
 const TEXT: &str = "text";
 const WRITERS: &str = "writers";
+const THREADS: &str = "threads";
+const START: &str = "start";
+const END: &str = "end";
+const RESOLVED: &str = "resolved";
+const COMMENTS: &str = "comments";
+const BODY: &str = "body";
 
 /// One replica of a document.
 ///
@@ -144,6 +150,92 @@ pub enum ReplaceError {
     #[error("the text to replace occurs {0} times in the document")]
     Ambiguous(usize),
 }
+
+/// Why an edit of the threads changed nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ThreadError {
+    #[error("the range is empty")]
+    EmptyRange,
+    #[error("the range ends after the text, which has {len} characters")]
+    RangeAfterText { len: usize },
+    #[error("the comment is empty")]
+    EmptyComment,
+    #[error("the document has no such thread")]
+    UnknownThread,
+    #[error("the version is not a version of this document")]
+    UnknownVersion,
+}
+
+/// The identity of a [`DocumentThread`] in its document. Its text form is the
+/// edit that started the thread, for example `41@7`.
+///
+/// ```rust
+/// use nit_document::ThreadId;
+///
+/// let id: ThreadId = "41@7".parse().unwrap();
+/// assert_eq!(id.to_string(), "41@7");
+/// assert!("41".parse::<ThreadId>().is_err());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(try_from = "String")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
+pub struct ThreadId(ID);
+
+/// A string that is not a [`ThreadId`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not the id of a thread")]
+pub struct ThreadIdError(String);
+
+impl std::fmt::Display for ThreadId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}@{}", self.0.counter, self.0.peer)
+    }
+}
+
+impl std::str::FromStr for ThreadId {
+    type Err = ThreadIdError;
+
+    fn from_str(s: &str) -> Result<ThreadId, ThreadIdError> {
+        s.split_once('@')
+            .and_then(|(counter, peer)| Some(ID::new(peer.parse().ok()?, counter.parse().ok()?)))
+            .map(ThreadId)
+            .ok_or_else(|| ThreadIdError(s.to_owned()))
+    }
+}
+
+impl TryFrom<String> for ThreadId {
+    type Error = ThreadIdError;
+
+    fn try_from(s: String) -> Result<ThreadId, ThreadIdError> {
+        s.parse()
+    }
+}
+
+impl Serialize for ThreadId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+/// A range of the text of a document: the anchor of a thread.
+///
+/// The range follows its characters through later edits of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TextRange {
+    /// The first character of the range in the text. A position counts
+    /// Unicode scalar values.
+    pub start: usize,
+    /// The position after the last character of the range. It equals
+    /// `start` when edits removed every character of the range.
+    pub end: usize,
+}
+
+/// A thread of a document: comments on a range of its text.
+///
+/// A thread is part of the document: a replica stores it with the text,
+/// and an update contains it.
+pub type DocumentThread = Thread<ThreadId, TextRange>;
 
 /// One run of lines that differs between two versions of the text.
 ///
@@ -318,9 +410,7 @@ impl Document {
         let run = |writer: Writer, reached: &VersionVector, at: i64| Run {
             writer,
             version: Version(self.doc.vv_to_frontiers(reached)),
-            at: jiff::Timestamp::from_second(at)
-                .expect("Loro records a valid time")
-                .to_string(),
+            at: time(at),
         };
         let mut runs = Vec::new();
         let mut reached = VersionVector::default();
@@ -338,6 +428,43 @@ impl Document {
         }
         runs.extend(open.map(|(writer, at)| run(writer, &reached, at)));
         runs
+    }
+
+    /// The threads of the document, in the order of their ranges.
+    #[must_use]
+    pub fn threads(&self) -> Vec<DocumentThread> {
+        self.threads_on(&self.doc)
+    }
+
+    /// The threads on the text at `version`, with their ranges in that
+    /// text, in the order of the ranges. Each thread has its current
+    /// comments and state. A thread on text that the version lacks is
+    /// absent.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownVersion`] if this replica lacks an edit of `version`.
+    pub fn threads_at(&self, version: &Version) -> Result<Vec<DocumentThread>, UnknownVersion> {
+        Ok(self.threads_on(&self.at(version)?))
+    }
+
+    /// The position of the one occurrence of `of` in the text, counted
+    /// in Unicode scalar values.
+    ///
+    /// # Errors
+    ///
+    /// [`ReplaceError`] if `of` is empty or does not occur exactly once.
+    pub fn position_of(&self, of: &str) -> Result<usize, ReplaceError> {
+        if of.is_empty() {
+            return Err(ReplaceError::Empty);
+        }
+        let text = self.text();
+        let mut found = text.match_indices(of);
+        match (found.next(), found.count()) {
+            (None, _) => Err(ReplaceError::NotFound),
+            (Some((at, _)), 0) => Ok(text[..at].chars().count()),
+            (Some(_), more) => Err(ReplaceError::Ambiguous(more + 1)),
+        }
     }
 
     /// Every line of the text at `to`, and every line that the text at
@@ -389,14 +516,7 @@ impl Document {
     ///
     /// Never: the document keeps its full history.
     pub fn text_at(&self, version: &Version) -> Result<String, UnknownVersion> {
-        if !self.contains(version) {
-            return Err(UnknownVersion);
-        }
-        let then = self
-            .doc
-            .fork_at(&version.0)
-            .expect("the document keeps its full history");
-        Ok(then.get_text(TEXT).to_string())
+        Ok(self.at(version)?.get_text(TEXT).to_string())
     }
 
     /// The runs of lines that differ from the text at `version`, in
@@ -517,6 +637,87 @@ impl Document {
         self.doc.set_next_commit_timestamp(seconds);
     }
 
+    fn thread_maps(&self) -> impl Iterator<Item = (ThreadId, LoroMap)> {
+        let threads = self.doc.get_list(THREADS);
+        (0..threads.len()).filter_map(move |n| {
+            let map = threads.get(n)?.into_container().ok()?.into_map().ok()?;
+            Some((ThreadId(edit_of(&map.id())?), map))
+        })
+    }
+
+    fn threads_on(&self, text: &LoroDoc) -> Vec<DocumentThread> {
+        let writers = self.writers();
+        let mut threads: Vec<DocumentThread> = self
+            .thread_maps()
+            .filter_map(|(id, map)| {
+                let position = |key: &str| {
+                    let LoroValue::Binary(bytes) = map.get(key)?.into_value().ok()? else {
+                        return None;
+                    };
+                    let cursor = Cursor::decode(&bytes).ok()?;
+                    let at = text.get_cursor_pos(&cursor).ok()?.current;
+                    Some(at.pos + usize::from(at.side == Side::Right))
+                };
+                let (start, end) = (position(START)?, position(END)?);
+                let list = comments_of(&map)?;
+                let comments: Vec<Comment> = (0..list.len())
+                    .filter_map(|n| self.comment_of(&writers, list.get(n)?))
+                    .collect();
+                if comments.is_empty() {
+                    return None;
+                }
+                Some(Thread {
+                    id,
+                    anchor: TextRange {
+                        start,
+                        end: end.max(start),
+                    },
+                    resolved: resolved_of(&map),
+                    comments,
+                })
+            })
+            .collect();
+        threads.sort_by_key(|thread| (thread.anchor.start, thread.anchor.end, thread.id.0));
+        threads
+    }
+
+    fn at(&self, version: &Version) -> Result<LoroDoc, UnknownVersion> {
+        if !self.contains(version) {
+            return Err(UnknownVersion);
+        }
+        Ok(self
+            .doc
+            .fork_at(&version.0)
+            .expect("the document keeps its full history"))
+    }
+
+    fn comment_of(
+        &self,
+        writers: &HashMap<PeerID, Writer>,
+        comment: ValueOrContainer,
+    ) -> Option<Comment> {
+        let comment = comment.into_container().ok()?.into_map().ok()?;
+        let id = edit_of(&comment.id())?;
+        let LoroValue::String(body) = comment.get(BODY)?.into_value().ok()? else {
+            return None;
+        };
+        let at = self
+            .doc
+            .get_change(id)
+            .expect("the replica has every edit that it lists")
+            .timestamp;
+        Some(Comment {
+            writer: writers[&id.peer],
+            created_at: time(at),
+            body: body.to_string(),
+        })
+    }
+
+    fn thread_map(&self, thread: ThreadId) -> Option<LoroMap> {
+        self.thread_maps()
+            .find_map(|(id, map)| (id == thread).then_some(map))
+    }
+
     fn content(&self) -> LoroText {
         self.doc.get_text(TEXT)
     }
@@ -548,6 +749,33 @@ impl Document {
                 "the document records no writer for replica {peer}"
             );
         }
+    }
+}
+
+fn edit_of(container: &ContainerID) -> Option<ID> {
+    match container {
+        ContainerID::Normal { peer, counter, .. } => Some(ID::new(*peer, *counter)),
+        ContainerID::Root { .. } => None,
+    }
+}
+
+fn time(seconds: i64) -> String {
+    jiff::Timestamp::from_second(seconds)
+        .expect("Loro records a valid time")
+        .to_string()
+}
+
+fn resolved_of(thread: &LoroMap) -> bool {
+    matches!(
+        thread.get(RESOLVED).and_then(|v| v.into_value().ok()),
+        Some(LoroValue::Bool(true))
+    )
+}
+
+fn comments_of(thread: &LoroMap) -> Option<LoroList> {
+    match thread.get(COMMENTS)? {
+        ValueOrContainer::Container(container) => container.into_list().ok(),
+        ValueOrContainer::Value(_) => None,
     }
 }
 
@@ -584,14 +812,7 @@ impl Editor<'_> {
         content
             .splice(at, delete, insert)
             .expect("the range is inside the text");
-        let doc = &self.document.doc;
-        let (writers, peer) = (doc.get_map(WRITERS), doc.peer_id().to_string());
-        if writers.get(&peer).is_none() {
-            writers
-                .insert(&peer, self.writer.as_str())
-                .expect("a map accepts a value");
-        }
-        doc.commit();
+        self.commit();
 
         let mut expected: String = before.chars().take(at).collect();
         expected.push_str(insert);
@@ -601,7 +822,6 @@ impl Editor<'_> {
             expected,
             "a splice changes only its range"
         );
-        self.document.assert_writers();
         Ok(())
     }
 
@@ -618,17 +838,8 @@ impl Editor<'_> {
     ///
     /// As [`Editor::splice`].
     pub fn replace(&mut self, old: &str, new: &str) -> Result<(), ReplaceError> {
-        if old.is_empty() {
-            return Err(ReplaceError::Empty);
-        }
-        let text = self.document.text();
-        let mut found = text.match_indices(old);
-        let at = match (found.next(), found.count()) {
-            (None, _) => return Err(ReplaceError::NotFound),
-            (Some((at, _)), 0) => at,
-            (Some(_), more) => return Err(ReplaceError::Ambiguous(more + 1)),
-        };
-        self.splice_difference(text[..at].chars().count(), old, new);
+        let at = self.document.position_of(old)?;
+        self.splice_difference(at, old, new);
         Ok(())
     }
 
@@ -643,6 +854,93 @@ impl Editor<'_> {
     pub fn set_text(&mut self, text: &str) {
         let old = self.document.text();
         self.splice_difference(0, &old, text);
+    }
+
+    /// Starts a thread on the characters from `start` to `end`, without
+    /// `end`, with one comment. A position counts Unicode scalar values.
+    ///
+    /// # Errors
+    ///
+    /// [`ThreadError`] if the range is empty or ends after the text, or
+    /// if `body` is only whitespace. The replica is then unchanged.
+    ///
+    /// # Panics
+    ///
+    /// As [`Editor::splice`].
+    pub fn comment(
+        &mut self,
+        start: usize,
+        end: usize,
+        body: &str,
+    ) -> Result<ThreadId, ThreadError> {
+        let content = self.document.content();
+        self.comment_on(&content, start, end, body)
+    }
+
+    /// Starts a thread as [`Editor::comment`] does, on characters of the
+    /// text at `version`. The positions count in that text.
+    ///
+    /// # Errors
+    ///
+    /// [`ThreadError`] as [`Editor::comment`], or if this replica lacks
+    /// an edit of `version`. The replica is then unchanged.
+    ///
+    /// # Panics
+    ///
+    /// As [`Editor::splice`].
+    pub fn comment_at(
+        &mut self,
+        version: &Version,
+        start: usize,
+        end: usize,
+        body: &str,
+    ) -> Result<ThreadId, ThreadError> {
+        let then = self
+            .document
+            .at(version)
+            .map_err(|UnknownVersion| ThreadError::UnknownVersion)?;
+        self.comment_on(&then.get_text(TEXT), start, end, body)
+    }
+
+    /// Adds a comment to `thread`, marks it as resolved or as open
+    /// again, or both, as one edit. An empty `body` adds no comment,
+    /// and a `resolved` that is the state of the thread changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ThreadError`] if the document has no such thread, or if `body`
+    /// is only whitespace and `resolved` is `None`. The replica is then
+    /// unchanged.
+    ///
+    /// # Panics
+    ///
+    /// As [`Editor::splice`].
+    pub fn reply(
+        &mut self,
+        thread: ThreadId,
+        body: &str,
+        resolved: Option<bool>,
+    ) -> Result<(), ThreadError> {
+        let map = self
+            .document
+            .thread_map(thread)
+            .ok_or(ThreadError::UnknownThread)?;
+        let comments = comments_of(&map).ok_or(ThreadError::UnknownThread)?;
+        let has_body = !body.trim().is_empty();
+        if !has_body && resolved.is_none() {
+            return Err(ThreadError::EmptyComment);
+        }
+        let state = resolved.filter(|state| *state != resolved_of(&map));
+        if has_body {
+            add_comment(&comments, body);
+        }
+        if let Some(state) = state {
+            map.insert(RESOLVED, state).expect("a map accepts a value");
+        }
+        if has_body || state.is_some() {
+            self.commit();
+        }
+        Ok(())
     }
 
     /// Adds `text` at the end as a block of its own: one empty line
@@ -671,6 +969,60 @@ impl Editor<'_> {
 }
 
 impl Editor<'_> {
+    fn comment_on(
+        &mut self,
+        content: &LoroText,
+        start: usize,
+        end: usize,
+        body: &str,
+    ) -> Result<ThreadId, ThreadError> {
+        let len = content.len_unicode();
+        if end <= start {
+            return Err(ThreadError::EmptyRange);
+        }
+        if end > len {
+            return Err(ThreadError::RangeAfterText { len });
+        }
+        if body.trim().is_empty() {
+            return Err(ThreadError::EmptyComment);
+        }
+        let cursor = |at: usize, side: Side| {
+            content
+                .get_cursor(at, side)
+                .expect("the position is inside the text")
+                .encode()
+        };
+        let (first, last) = (cursor(start, Side::Left), cursor(end - 1, Side::Right));
+        let thread = self
+            .document
+            .doc
+            .get_list(THREADS)
+            .push_container(LoroMap::new())
+            .expect("a list accepts a container");
+        thread.insert(START, first).expect("a map accepts a value");
+        thread.insert(END, last).expect("a map accepts a value");
+        let comments = thread
+            .insert_container(COMMENTS, LoroList::new())
+            .expect("a map accepts a container");
+        add_comment(&comments, body);
+        self.commit();
+        Ok(ThreadId(
+            edit_of(&thread.id()).expect("an attached map has an edit"),
+        ))
+    }
+
+    fn commit(&mut self) {
+        let doc = &self.document.doc;
+        let (writers, peer) = (doc.get_map(WRITERS), doc.peer_id().to_string());
+        if writers.get(&peer).is_none() {
+            writers
+                .insert(&peer, self.writer.as_str())
+                .expect("a map accepts a value");
+        }
+        doc.commit();
+        self.document.assert_writers();
+    }
+
     fn splice_difference(&mut self, at: usize, old: &str, new: &str) {
         let (from, to): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
         let prefix = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
@@ -684,4 +1036,12 @@ impl Editor<'_> {
         self.splice(at + prefix, from.len() - prefix - suffix, &insert)
             .expect("the range is inside the text");
     }
+}
+
+fn add_comment(comments: &LoroList, body: &str) {
+    comments
+        .push_container(LoroMap::new())
+        .expect("a list accepts a container")
+        .insert(BODY, body)
+        .expect("a map accepts a value");
 }
