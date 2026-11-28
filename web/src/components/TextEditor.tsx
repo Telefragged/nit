@@ -23,6 +23,8 @@ export default function TextEditor({
   saveLabel,
   what,
   savesEmpty = false,
+  takesFocus = true,
+  cancelButton = true,
   onSave,
   onCancel,
   onDirtyChange,
@@ -36,6 +38,10 @@ export default function TextEditor({
   what?: string;
   /** Saves also when the text is empty. */
   savesEmpty?: boolean;
+  takesFocus?: boolean;
+  /** Whether the editor has a Cancel button. Escape cancels in both
+   * cases. */
+  cancelButton?: boolean;
   onSave: (text: string) => void;
   onCancel: () => void;
   /** Reports whether unsaved text would be lost; reset to false on unmount
@@ -46,8 +52,8 @@ export default function TextEditor({
   const [body, setBody] = useState(initial);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    textareaRef.current?.focus();
-  }, []);
+    if (takesFocus) textareaRef.current?.focus();
+  }, [takesFocus]);
 
   const hasBody = body.trim().length > 0;
   const canSave = (hasBody || savesEmpty) && !saving;
@@ -87,14 +93,16 @@ export default function TextEditor({
       <div className="editor-actions">
         {children}
         <span className="spacer" />
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={requestCancel}
-          disabled={saving}
-        >
-          Cancel
-        </Button>
+        {cancelButton ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={requestCancel}
+            disabled={saving}
+          >
+            Cancel
+          </Button>
+        ) : null}
         <Button size="sm" onClick={save} disabled={!canSave}>
           {saving ? "Saving…" : saveLabel}
         </Button>

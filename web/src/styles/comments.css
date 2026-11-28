@@ -82,7 +82,18 @@ a.comment-time:hover {
 }
 
 .thread-collapsed .comment-head {
+  position: relative;
+}
+
+.thread-collapsed .comment-head > [aria-expanded]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   cursor: pointer;
+}
+
+.thread-collapsed .thread-tail {
+  position: relative;
 }
 
 .thread-preview {

@@ -11,6 +11,9 @@ import TextEditor from "./TextEditor";
 export default function CommentEditor({
   initial,
   placeholder = "Leave a comment…",
+  saveLabel = "Save draft",
+  takesFocus,
+  cancelButton,
   saving,
   onSave,
   onCancel,
@@ -21,6 +24,9 @@ export default function CommentEditor({
 }: {
   initial?: string;
   placeholder?: string;
+  saveLabel?: string;
+  takesFocus?: boolean;
+  cancelButton?: boolean;
   saving: boolean;
   onSave: (body: string, resolved?: boolean) => void;
   onCancel: () => void;
@@ -47,7 +53,9 @@ export default function CommentEditor({
       initial={initial}
       placeholder={placeholder}
       saving={saving}
-      saveLabel="Save draft"
+      saveLabel={saveLabel}
+      takesFocus={takesFocus}
+      cancelButton={cancelButton}
       savesEmpty={resolveChanges && !needsBody}
       onSave={(body) => {
         onSave(body, showResolve ? resolved : undefined);

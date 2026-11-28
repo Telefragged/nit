@@ -1,8 +1,7 @@
 import type { Run, Version } from "../../api/document.gen";
 import { type VersionRange, versionLabel } from "../../lib/documentVersions";
 import { timeAgo } from "../../lib/time";
-
-const WRITER = { author: "Author", reviewer: "Reviewer" };
+import { Byline } from "../ThreadView";
 
 /** The versions of a document, the oldest first: the writer and the
  * time of each. A press on a version calls `onSelect` with its index
@@ -42,9 +41,7 @@ export default function VersionList({
           >
             <span className="log-kind mono">{versionLabel(index)}</span>
             <span className="log-summary">
-              <span className={`byline byline-${run.writer}`}>
-                {WRITER[run.writer]}
-              </span>
+              <Byline writer={run.writer} />
               {run.writer === "reviewer" && index > sentIndex ? (
                 <>
                   {" "}
