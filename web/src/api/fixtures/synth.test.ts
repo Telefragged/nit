@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor } from "../types";
+import type { Anchor, Writer } from "../types";
 
 import { changeDetail, replayProjection } from "../fold";
 import { changes, threads } from "./data";
@@ -34,19 +34,27 @@ describe("synthLog fidelity", () => {
         ),
       ).toEqual(sortById(change.reviews).map((r) => [r.id, r.verdict]));
 
-      const shape = (t: {
-        id: number;
-        anchor: Anchor;
-        resolved: boolean;
-        comments: { body: string; review_id: number | null }[];
-      }) => ({
-        id: t.id,
-        anchor: t.anchor,
-        resolved: t.resolved,
-        comments: t.comments.map((c) => [c.body, c.review_id]),
-      });
-      expect(sortById(folded.threads).map(shape)).toEqual(
-        sortById(recThreads).map(shape),
+      const shape = (
+        t: { id: number; anchor: Anchor; resolved: boolean },
+        comments: [string, Writer][],
+      ) => ({ id: t.id, anchor: t.anchor, resolved: t.resolved, comments });
+      expect(
+        sortById(folded.threads).map((t) =>
+          shape(
+            t,
+            t.comments.map((c) => [c.body, c.writer]),
+          ),
+        ),
+      ).toEqual(
+        sortById(recThreads).map((t) =>
+          shape(
+            t,
+            t.comments.map((c) => [
+              c.body,
+              c.review_id === null ? "author" : "reviewer",
+            ]),
+          ),
+        ),
       );
     });
   }

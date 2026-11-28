@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { getPorted } from "../api/client";
-import type { ChangeVersion, Draft, ThreadProjection } from "../api/types";
+import type { ChangeVersion, Draft, ChangeThread } from "../api/types";
 import { anchorRevision, assembleThreads, portThreads } from "./comments";
 
 /** The threads of a change as the reviewer sees them in the diff range
@@ -23,7 +23,7 @@ export function useThreads({
   enabled,
 }: {
   changeNumber: number;
-  published: readonly ThreadProjection[];
+  published: readonly ChangeThread[];
   drafts: readonly Draft[];
   selected: number;
   against: ChangeVersion;

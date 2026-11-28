@@ -14,7 +14,7 @@ import type {
   Hunk,
   Line,
   Side,
-  ThreadComment,
+  Comment,
 } from "../types";
 
 /** A UI thread with no comments, on line 1 of src/main.rs at revision 1. */
@@ -83,10 +83,10 @@ export const threadComment = (
   minutes: number,
   body: string,
   by: "reviewer" | "author" = "reviewer",
-): ThreadComment => ({
-  body,
-  review_id: by === "reviewer" ? 1 : null,
+): Comment => ({
+  writer: by,
   created_at: ago(minutes),
+  body,
 });
 
 export function sha(seed: number): string {

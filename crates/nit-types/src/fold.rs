@@ -34,8 +34,8 @@ use crate::domain::ChangeVersion;
 use crate::domain::RevisionNumber;
 use crate::domain::subject_of;
 use crate::domain::{
-    Anchor, ChangeProjection, Lifecycle, LifecycleAction, ReviewProjection, RevisionProjection,
-    ThreadComment, ThreadProjection,
+    Anchor, ChangeProjection, Comment, Lifecycle, LifecycleAction, ReviewProjection,
+    RevisionProjection, Thread, Writer,
 };
 use crate::domain::{
     AttachPayload, AttachmentProjection, CommentInput, CommentTarget, LifecyclePayload, LogEntry,
@@ -65,12 +65,12 @@ pub fn fold(change: &mut ChangeProjection, mut entry: LogEntry) -> LogEntry {
             });
             for c in &mut p.comments {
                 change.mint_thread_id(c);
-                apply_comment(change, c, Some(review_id), &now);
+                apply_comment(change, c, Writer::Reviewer, &now);
             }
         }
         LogPayload::Comment(c) => {
             change.mint_thread_id(c);
-            apply_comment(change, c, None, &now);
+            apply_comment(change, c, Writer::Author, &now);
         }
         LogPayload::Lifecycle(p) => fold_lifecycle(change, p),
         LogPayload::Tags(p) => change.tags.overlay(&p.tags),
@@ -129,31 +129,25 @@ fn fold_lifecycle(change: &mut ChangeProjection, p: &LifecyclePayload) {
 ///
 /// Its `thread_id` is already resolved by [`ChangeProjection::mint_thread_id`];
 /// shared by `review` and `comment`.
-fn apply_comment(
-    change: &mut ChangeProjection,
-    c: &CommentInput,
-    review_id: Option<u64>,
-    now: &str,
-) {
+fn apply_comment(change: &mut ChangeProjection, c: &CommentInput, writer: Writer, now: &str) {
     let Some(tid) = c.thread_id() else { return };
     if let Some(thread) = change.threads.iter_mut().find(|t| t.id == tid) {
         if !c.body().trim().is_empty() {
-            thread.comments.push(ThreadComment {
-                body: c.body().to_owned(),
-                review_id,
+            thread.comments.push(Comment {
+                writer,
                 created_at: now.to_string(),
+                body: c.body().to_owned(),
             });
         }
         if let Some(state) = c.resolved() {
             thread.resolved = state;
         }
-        thread.updated_at = now.to_string();
     } else if let CommentTarget::Open {
         revision, anchor, ..
     } = c.target()
     {
         let anchor = Anchor::from_log(*revision, anchor.clone());
-        open_thread(change, c, tid, anchor, review_id, now);
+        open_thread(change, c, tid, anchor, writer, now);
     }
 }
 
@@ -164,20 +158,18 @@ fn open_thread(
     c: &CommentInput,
     id: u64,
     anchor: Anchor,
-    review_id: Option<u64>,
+    writer: Writer,
     now: &str,
 ) {
-    change.threads.push(ThreadProjection {
+    change.threads.push(Thread {
         id,
         anchor,
         resolved: c.resolved().unwrap_or(false),
-        comments: vec![ThreadComment {
-            body: c.body().to_owned(),
-            review_id,
+        comments: vec![Comment {
+            writer,
             created_at: now.to_string(),
+            body: c.body().to_owned(),
         }],
-        created_at: now.to_string(),
-        updated_at: now.to_string(),
     });
 }
 
@@ -564,8 +556,7 @@ mod tests {
             LogPayload::Comment(anchored("a.rs", 1, "why?")),
         ]);
         assert_eq!(c.threads.len(), 1);
-        // An author note has no review_id; that marks it as written by the author.
-        assert_eq!(c.threads[0].comments[0].review_id, None);
+        assert_eq!(c.threads[0].comments[0].writer, Writer::Author);
     }
 
     #[test]

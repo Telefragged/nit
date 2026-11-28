@@ -9,7 +9,6 @@ import type {
   PortedComment,
   Revision,
   RevisionNumber,
-  ThreadComment,
   Verdict,
 } from "../types";
 
@@ -81,9 +80,15 @@ export interface ThreadRecord {
   change_number: number;
   anchor: Anchor;
   resolved: boolean;
-  comments: ThreadComment[];
+  comments: CommentRecord[];
   created_at: string;
   updated_at: string;
+}
+
+interface CommentRecord {
+  body: string;
+  review_id: number | null;
+  created_at: string;
 }
 
 /** A reviewer's unpublished comment: a new thread (`thread_id` null) or a

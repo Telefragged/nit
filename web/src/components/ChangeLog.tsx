@@ -5,8 +5,8 @@ import type {
   CommentInput,
   LogAnchor,
   LogEntry,
-  ThreadComment,
-  ThreadProjection,
+  Comment,
+  ChangeThread,
 } from "../api/types";
 import { verdictStatus } from "../api/verdict";
 import {
@@ -41,7 +41,7 @@ function anchorLabel(anchor: Anchor | LogAnchor): string {
 
 /** Where a comment lands, and what it does to its thread's resolution. A
  * reply lands on the anchor of its thread. */
-function placeLine(c: CommentInput, threads: ThreadProjection[]): string {
+function placeLine(c: CommentInput, threads: ChangeThread[]): string {
   const thread = threads.find((t) => t.id === c.thread_id);
   let place: string;
   if (thread !== undefined) {
@@ -60,7 +60,7 @@ function CommentBox({
   comment,
   thread,
 }: {
-  comment: ThreadComment;
+  comment: Comment;
   thread: number | null;
 }) {
   return (
@@ -109,7 +109,7 @@ const NoteRow = memo(function NoteRow({
   threads,
 }: {
   note: Note;
-  threads: ThreadProjection[];
+  threads: ChangeThread[];
 }) {
   switch (entry.kind) {
     case "revision": {
@@ -166,9 +166,9 @@ const NoteRow = memo(function NoteRow({
                     <CommentBox
                       thread={c.thread_id}
                       comment={{
-                        body: c.body,
-                        review_id: entry.position,
+                        writer: "reviewer",
                         created_at: entry.created_at,
+                        body: c.body,
                       }}
                     />
                   )}
@@ -190,9 +190,9 @@ const NoteRow = memo(function NoteRow({
             <CommentBox
               thread={p.thread_id}
               comment={{
-                body: p.body,
-                review_id: null,
+                writer: "author",
                 created_at: entry.created_at,
+                body: p.body,
               }}
             />
           )}
@@ -273,7 +273,7 @@ export default function ChangeLog({
   threads,
 }: {
   feed: ChangeLogFeed;
-  threads: ThreadProjection[];
+  threads: ChangeThread[];
 }) {
   const notes = useSyncExternalStore(feed.subscribe, feed.notes);
   if (notes.length === 0) return null;
