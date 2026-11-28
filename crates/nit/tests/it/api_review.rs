@@ -123,7 +123,7 @@ fn reply_draft_appends_to_thread() {
     assert_eq!(comments.len(), 2);
     assert_eq!(comments[0]["body"], "root question");
     assert_eq!(comments[1]["body"], "a follow-up");
-    assert!(comments.iter().all(|c| !c["review_id"].is_null()));
+    assert!(comments.iter().all(|c| c["writer"] == "reviewer"));
 }
 
 /// A ranged draft publishes as a ranged thread.
@@ -394,8 +394,6 @@ fn pure_rebase_carries_status_forward() {
     );
 }
 
-/// The author comment endpoint opens a thread / replies (`review_id` null) and never
-/// moves the change's review status.
 #[test]
 fn agent_comment_opens_thread_without_review_status() {
     let g = GitRepo::new();
@@ -405,20 +403,14 @@ fn agent_comment_opens_thread_without_review_status() {
     let id = push_one(&server, &g, "feat", IX);
     let comments_url = server.url(&format!("/api/changes/{id}/comments"));
 
-    // A new author thread (published immediately; review_id null → author).
     let (st, thread) = http_post(
         &comments_url,
         &json!({"revision": 0, "anchor": {"file": {"path": "x.txt", "side": "new", "anchor": {"line": 1}}}, "body": "chose x1 deliberately"}),
     );
     assert_eq!(st, 200, "{thread}");
     let thread_id = thread["id"].as_u64().unwrap();
-    assert!(thread["comments"][0]["review_id"].is_null());
+    assert_eq!(thread["comments"][0]["writer"], "author");
     assert_eq!(thread["comments"][0]["body"], "chose x1 deliberately");
-    assert_eq!(
-        thread["comments"][0]["review_id"],
-        Value::Null,
-        "author comment has no review"
-    );
 
     assert!(
         published_reviews(&server, id).is_empty(),
@@ -434,7 +426,7 @@ fn agent_comment_opens_thread_without_review_status() {
     assert_eq!(st, 200, "{replied}");
     let comments = replied["comments"].as_array().unwrap();
     assert_eq!(comments.len(), 2);
-    assert!(comments.iter().all(|c| c["review_id"].is_null()));
+    assert!(comments.iter().all(|c| c["writer"] == "author"));
 
     let (st, _) = http_post(&comments_url, &json!({"revision": 0, "body": ""}));
     assert_eq!(st, 400, "empty author comment rejected");
@@ -470,7 +462,7 @@ fn reviewer_replies_to_agent_thread() {
     assert_eq!(t["resolved"], true);
     let comments = t["comments"].as_array().unwrap();
     assert_eq!(comments.len(), 2);
-    assert!(comments[0]["review_id"].is_null());
-    assert!(!comments[1]["review_id"].is_null());
+    assert_eq!(comments[0]["writer"], "author");
+    assert_eq!(comments[1]["writer"], "reviewer");
     assert_eq!(comments[1]["body"], "ack, thanks");
 }

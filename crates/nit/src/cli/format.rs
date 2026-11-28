@@ -9,11 +9,11 @@ use anyhow::{Result, bail};
 use nit_types::domain::ChangeId;
 use nit_types::domain::ChangeNumber;
 use nit_types::domain::ChangeProjection;
+use nit_types::domain::ChangeThread;
 use nit_types::domain::FileAnchor;
 use nit_types::domain::LogAnchor;
 use nit_types::domain::Shape;
 use nit_types::domain::Tags;
-use nit_types::domain::ThreadProjection;
 use nit_types::domain::{CommentInput, CommentTarget, LogEntry, LogPayload};
 
 use crate::gitscan::short_sha;
@@ -157,7 +157,7 @@ pub(crate) fn short_change_id(change_id: &ChangeId) -> String {
 ///
 /// `opened thread N on change M  <anchor>  <state>` for a new thread, or
 /// `replied on thread N (change M)  <state>` for a reply.
-pub(crate) fn print_comment(thread: &ThreadProjection, change_number: ChangeNumber, replied: bool) {
+pub(crate) fn print_comment(thread: &ChangeThread, change_number: ChangeNumber, replied: bool) {
     let state = if thread.resolved { "resolved" } else { "open" };
     if replied {
         println!(
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn tagged_digest_lists_changes_by_number_at_their_latest_revision() {
-        use nit_types::domain::{Anchor, Lifecycle, RevisionProjection, ThreadProjection};
+        use nit_types::domain::{Anchor, ChangeThread, Lifecycle, RevisionProjection};
         let revision = |number: u64, message: &str| RevisionProjection {
             number: RevisionNumber::new(number),
             commit_sha: Sha::new("0000000000000000000000000000000000000000").expect("valid sha"),
@@ -509,15 +509,13 @@ mod tests {
             attachments: vec![],
             base_attachments: vec![],
         };
-        let thread = |revision: u64, resolved: bool| ThreadProjection {
+        let thread = |revision: u64, resolved: bool| ChangeThread {
             id: 0,
             anchor: Anchor::Change {
                 revision: RevisionNumber::new(revision),
             },
             resolved,
             comments: vec![],
-            created_at: String::new(),
-            updated_at: String::new(),
         };
         let change = |id: u64, key: &str, revisions: Vec<RevisionProjection>, threads| {
             let mut c = ChangeProjection::new(

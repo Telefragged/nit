@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { createDraft, deleteDraft, updateDraft } from "../api/client";
-import type { Draft, ThreadComment } from "../api/types";
+import type { Draft, Comment } from "../api/types";
 import type { AnchorKind, UiThread } from "../lib/comments";
 import {
   anchorKind,
@@ -43,12 +43,12 @@ export function PublishedComment({
   lead,
   tail,
 }: {
-  comment: ThreadComment;
+  comment: Comment;
   thread: number | null;
   lead?: ReactNode;
   tail?: ReactNode;
 }) {
-  const byReviewer = comment.review_id !== null;
+  const byReviewer = comment.writer === "reviewer";
   return (
     <div className="comment">
       <div className="comment-head">

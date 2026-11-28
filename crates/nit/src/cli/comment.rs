@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, anyhow};
 
 use nit_types::comments::NewComment;
+use nit_types::domain::ChangeThread;
 use nit_types::domain::CommentRange;
 use nit_types::domain::ElementPath;
 use nit_types::domain::FileAnchor;
@@ -11,7 +12,6 @@ use nit_types::domain::Rect;
 use nit_types::domain::RevisionNumber;
 use nit_types::domain::Shape;
 use nit_types::domain::Side;
-use nit_types::domain::ThreadProjection;
 
 use super::client::{Client, ServerOpt, server_url};
 use super::doc::read_text;
@@ -114,7 +114,7 @@ pub fn comment(args: CommentArgs) -> Result<()> {
         body,
         resolved,
     };
-    let thread: ThreadProjection =
+    let thread: ChangeThread =
         client.post(&format!("/api/changes/{change_number}/comments"), &req)?;
     print_comment(&thread, change_number, replied);
     Ok(())

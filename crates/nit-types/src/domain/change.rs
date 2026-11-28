@@ -6,13 +6,13 @@ use super::AttachmentProjection;
 use super::ChangeId;
 use super::ChangeNumber;
 use super::ChangeStatus;
+use super::ChangeThread;
 use super::ChangeVersion;
 use super::CommentInput;
 use super::EffectiveAttachment;
 use super::RevisionNumber;
 use super::Sha;
 use super::Tags;
-use super::ThreadProjection;
 use super::Verdict;
 
 /// A change's terminal lifecycle, folded from its `lifecycle` entries.
@@ -79,7 +79,7 @@ pub struct ChangeProjection {
     /// What the change's `tags` entries have set so far.
     #[serde(default, skip_serializing_if = "Tags::is_empty")]
     pub tags: Tags,
-    pub threads: Vec<ThreadProjection>,
+    pub threads: Vec<ChangeThread>,
     pub reviews: Vec<ReviewProjection>,
     pub lifecycle: Lifecycle,
     /// Bumped each time a thread is opened.
@@ -225,7 +225,7 @@ impl ChangeProjection {
     }
 
     #[must_use]
-    pub fn thread(&self, id: u64) -> Option<&ThreadProjection> {
+    pub fn thread(&self, id: u64) -> Option<&ChangeThread> {
         self.threads.iter().find(|t| t.id == id)
     }
 

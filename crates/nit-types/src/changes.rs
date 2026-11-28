@@ -8,6 +8,7 @@ use crate::domain::ChangeId;
 use crate::domain::ChangeNumber;
 use crate::domain::ChangeProjection;
 use crate::domain::ChangeStatus;
+use crate::domain::ChangeThread;
 use crate::domain::Draft;
 use crate::domain::DraftDecision;
 use crate::domain::EffectiveAttachment;
@@ -15,7 +16,6 @@ use crate::domain::RevisionNumber;
 use crate::domain::Sha;
 use crate::domain::Tag;
 use crate::domain::Tags;
-use crate::domain::ThreadProjection;
 
 /// The query that picks changes: `GET /api/changes` and `POST /api/submit`.
 ///
@@ -78,7 +78,7 @@ pub struct ChangeDetail {
     /// Published threads, all revisions; anchors verbatim.
     ///
     /// The client places them by diff range.
-    pub threads: Vec<ThreadProjection>,
+    pub threads: Vec<ChangeThread>,
     /// All revisions.
     pub drafts: Vec<Draft>,
     pub draft_decision: Option<DraftDecision>,

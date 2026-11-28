@@ -23,7 +23,7 @@ import type {
   Side,
   Subscription,
   Tags,
-  ThreadProjection,
+  ChangeThread,
   ChangeVersion,
 } from "../api/types";
 import { StatusChip } from "../components/badges";
@@ -96,7 +96,7 @@ import { REVEAL, ReviewContext, type ReviewCtx } from "../lib/reviewContext";
 
 const TAG_KEY = "nit.review-tag";
 
-const NO_THREADS: ThreadProjection[] = [];
+const NO_THREADS: ChangeThread[] = [];
 const NO_DRAFTS: Draft[] = [];
 
 /** The location state of a navigation that must not move the view. */

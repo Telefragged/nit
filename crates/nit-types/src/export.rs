@@ -12,16 +12,18 @@ use std::fmt::Write as _;
 
 use ts_rs::{Config, TS};
 
+const HEADER: &str = "// @generated from crates/nit-types by `nix run .#gen-types` — DO NOT EDIT.\n\
+         // Change the Rust wire types, then regenerate.\n\n\
+         /**\n * A thread of a change (`ChangeThread`).\n */\n\
+         export type ChangeThread = Thread<number, Anchor>;\n\n";
+
 #[test]
 fn write_wire_types() {
     let Some(path) = std::env::var_os("TYPES_GEN_OUT") else {
         return;
     };
     let config = Config::from_env();
-    let mut out = String::from(
-        "// @generated from crates/nit-types by `nix run .#gen-types` — DO NOT EDIT.\n\
-         // Change the Rust wire types, then regenerate.\n\n",
-    );
+    let mut out = String::from(HEADER);
     macro_rules! emit {
         ($($t:ty),* $(,)?) => {$({
             if let Some(docs) = <$t as TS>::docs() {
@@ -98,8 +100,8 @@ fn write_wire_types() {
         crate::domain::AttachmentProjection,
         crate::domain::EffectiveAttachment,
         crate::domain::RevisionProjection,
-        crate::domain::ThreadComment,
-        crate::domain::ThreadProjection,
+        crate::domain::Comment,
+        crate::domain::Thread<(), ()>,
         crate::domain::ReviewProjection,
         crate::domain::ChangeProjection,
     );

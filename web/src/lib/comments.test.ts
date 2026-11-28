@@ -5,12 +5,7 @@ import {
   type DraftFields,
 } from "../api/fixtures/builders";
 import { intoLog } from "../api/fold";
-import type {
-  Anchor,
-  ChangeVersion,
-  Draft,
-  ThreadProjection,
-} from "../api/types";
+import type { Anchor, ChangeVersion, Draft, ChangeThread } from "../api/types";
 import type { UiThread } from "./comments";
 import { revisionOf } from "./version";
 import {
@@ -45,14 +40,16 @@ const anchor = (version: ChangeVersion, line: number | null): Anchor =>
     : lineAnchor(version, line);
 
 /** A published thread anchored on src/main.rs. */
-const thread = (
-  over: Partial<ThreadProjection> & { id: number },
-): ThreadProjection => ({
+const thread = ({
+  created_at = "2026-01-01T00:00:00Z",
+  ...over
+}: Partial<ChangeThread> & {
+  id: number;
+  created_at?: string;
+}): ChangeThread => ({
   anchor: lineAnchor("r1", 1),
   resolved: false,
-  comments: [],
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
+  comments: [{ writer: "reviewer", created_at, body: "" }],
   ...over,
 });
 

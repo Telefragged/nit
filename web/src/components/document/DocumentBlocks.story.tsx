@@ -53,8 +53,6 @@ const CHANGE: ChangeDetail = {
           "Return an error for an unknown token. Do not panic.",
         ),
       ],
-      created_at: ago(40),
-      updated_at: ago(40),
     },
     {
       id: 72,
@@ -67,8 +65,6 @@ const CHANGE: ChangeDetail = {
       },
       resolved: false,
       comments: [threadComment(30, "Revoke the family in one transaction.")],
-      created_at: ago(30),
-      updated_at: ago(30),
     },
   ],
   drafts: [],

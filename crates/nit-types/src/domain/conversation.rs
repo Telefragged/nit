@@ -483,34 +483,36 @@ impl Anchor {
     }
 }
 
-/// A located, resolvable conversation.
+/// Comments on one place, with one state: open or resolved.
 ///
-/// Its anchor and birth come from its first comment; the `id` is
-/// fold-assigned by creation order, never stored.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The anchor `A` is the place of the thread, and the id `I` identifies
+/// it among the threads that are stored with it. Every other part is the
+/// same for every thread, whatever it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(utoipa::ToSchema)]
-pub struct ThreadProjection {
-    pub id: u64,
-    pub anchor: Anchor,
+pub struct Thread<I, A> {
+    #[schema(inline)]
+    pub id: I,
+    pub anchor: A,
     pub resolved: bool,
-    pub comments: Vec<ThreadComment>,
-    pub created_at: String,
-    pub updated_at: String,
+    /// The comments, the oldest first. The first one started the thread.
+    pub comments: Vec<Comment>,
 }
 
-/// One message in a thread.
-///
-/// `review_id` is the review that published it, or `None` for an author's
-/// own note — which is what distinguishes reviewer from author.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One comment of a [`Thread`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(utoipa::ToSchema)]
-pub struct ThreadComment {
-    pub body: String,
-    pub review_id: Option<u64>,
+pub struct Comment {
+    pub writer: Writer,
     pub created_at: String,
+    pub body: String,
 }
+
+/// A thread of a change. The fold assigns its id by creation order, and
+/// no entry stores it.
+pub type ChangeThread = Thread<u64, Anchor>;
 
 /// Selected-text anchor of a range comment.
 ///

@@ -2,6 +2,11 @@
 // Change the Rust wire types, then regenerate.
 
 /**
+ * A thread of a change (`ChangeThread`).
+ */
+export type ChangeThread = Thread<number, Anchor>;
+
+/**
  * A change's identity: its `Change-Id` trailer, verbatim.
  *
  * It is stored in the commit message and survives the rewrites that
@@ -335,7 +340,7 @@ export type ChangeDetail = {
    *
    * The client places them by diff range.
    */
-  threads: Array<ThreadProjection>;
+  threads: Array<Thread<number, Anchor>>;
   /**
    * All revisions.
    */
@@ -888,30 +893,25 @@ export type RevisionProjection = {
 };
 
 /**
- * One message in a thread.
- *
- * `review_id` is the review that published it, or `None` for an author's
- * own note — which is what distinguishes reviewer from author.
+ * One comment of a [`Thread`].
  */
-export type ThreadComment = {
-  body: string;
-  review_id: number | null;
-  created_at: string;
-};
+export type Comment = { writer: Writer; created_at: string; body: string };
 
 /**
- * A located, resolvable conversation.
+ * Comments on one place, with one state: open or resolved.
  *
- * Its anchor and birth come from its first comment; the `id` is
- * fold-assigned by creation order, never stored.
+ * The anchor `A` is the place of the thread, and the id `I` identifies
+ * it among the threads that are stored with it. Every other part is the
+ * same for every thread, whatever it is on.
  */
-export type ThreadProjection = {
-  id: number;
-  anchor: Anchor;
+export type Thread<I, A> = {
+  id: I;
+  anchor: A;
   resolved: boolean;
-  comments: Array<ThreadComment>;
-  created_at: string;
-  updated_at: string;
+  /**
+   * The comments, the oldest first. The first one started the thread.
+   */
+  comments: Array<Comment>;
 };
 
 export type ReviewProjection = {
@@ -941,7 +941,7 @@ export type ChangeProjection = {
    * What the change's `tags` entries have set so far.
    */
   tags?: Tags;
-  threads: Array<ThreadProjection>;
+  threads: Array<Thread<number, Anchor>>;
   reviews: Array<ReviewProjection>;
   lifecycle: Lifecycle;
   /**

@@ -9,9 +9,9 @@ use rusqlite::Connection;
 use nit_types::changes::{AbandonRequest, ChangeDetail};
 use nit_types::comments::NewComment;
 use nit_types::domain::ChangeNumber;
+use nit_types::domain::ChangeThread;
 use nit_types::domain::LifecycleAction;
 use nit_types::domain::LogPayload;
-use nit_types::domain::ThreadProjection;
 use nit_types::domain::{Anchor, LogAnchor};
 
 use nit_types::domain::Lifecycle;
@@ -20,12 +20,12 @@ use super::views;
 use super::{AppJson, AppPath, AppState, Error, append, with_conn};
 use super::{change_or_404, new_thread, reply};
 
-#[utoipa::path(post, path = "/api/changes/{id}/comments", params(("id" = ChangeNumber, Path)), request_body = NewComment, responses((status = 200, body = ThreadProjection)))]
+#[utoipa::path(post, path = "/api/changes/{id}/comments", params(("id" = ChangeNumber, Path)), request_body = NewComment, responses((status = 200, body = ChangeThread)))]
 pub(super) async fn create_comment(
     State(state): State<Arc<AppState>>,
     AppPath(id): AppPath<ChangeNumber>,
     AppJson(req): AppJson<NewComment>,
-) -> Result<Json<ThreadProjection>, Error> {
+) -> Result<Json<ChangeThread>, Error> {
     with_conn(state.pool(), move |conn| {
         // A thread or a revision, once it exists, never goes away. So the
         // decision holds at the commit, and its git read runs before the

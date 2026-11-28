@@ -22,9 +22,9 @@ import type {
   Side,
   Draft,
   PortedComment,
-  ThreadProjection,
+  ChangeThread,
   ChangeVersion,
-  ThreadComment,
+  Comment,
 } from "../api/types";
 
 export type LineOrRange = Extract<
@@ -138,7 +138,7 @@ export interface UiThread {
   anchor: Anchor;
   resolved: boolean;
   /** Published comments (chronological). */
-  comments: ThreadComment[];
+  comments: Comment[];
   /** Pending drafts: reply drafts on this thread, or the lone new-thread
    * draft, oldest first. */
   drafts: Draft[];
@@ -191,13 +191,14 @@ export function portThreads(
  * by creation time, oldest first.
  */
 export function assembleThreads(
-  threads: readonly ThreadProjection[],
+  threads: readonly ChangeThread[],
   drafts: readonly Draft[],
 ): UiThread[] {
   const byCreated = (a: { created_at: string }, b: { created_at: string }) =>
     a.created_at.localeCompare(b.created_at);
   const published: UiThread[] = threads.map((t) => ({
     ...t,
+    created_at: t.comments[0]?.created_at ?? "",
     drafts: drafts.filter((d) => d.comment.thread_id === t.id).sort(byCreated),
   }));
   const draftThreads: UiThread[] = drafts.flatMap((d) => {
