@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { createDraft, deleteDraft, updateDraft } from "../api/client";
 import type { Draft, Comment } from "../api/types";
@@ -18,6 +17,7 @@ import { baseVersion } from "../lib/version";
 import { REVEAL, useReview } from "../lib/reviewContext";
 import CommentEditor from "./CommentEditor";
 import Markdown from "./Markdown";
+import ThreadView, { Byline, CommentView } from "./ThreadView";
 import { Button } from "./ui/button";
 
 /** When a comment was written. In a published thread it links to the
@@ -33,36 +33,19 @@ function CommentTime({ at, thread }: { at: string; thread: number | null }) {
   );
 }
 
-/** A published comment, read-only: it has no id/state/resolved and is never
- * editable (only the reviewer's own drafts are). `lead` and `tail` are the
- * controls that a thread shows before and after the byline of its first
- * comment. */
+/** A published comment of a change. Its time links to its thread. */
 export function PublishedComment({
   comment,
   thread,
-  lead,
-  tail,
 }: {
   comment: Comment;
   thread: number | null;
-  lead?: ReactNode;
-  tail?: ReactNode;
 }) {
-  const byReviewer = comment.writer === "reviewer";
   return (
-    <div className="comment">
-      <div className="comment-head">
-        {lead}
-        <span className={`byline byline-${byReviewer ? "reviewer" : "author"}`}>
-          {byReviewer ? "Reviewer" : "Author"}
-        </span>
-        <CommentTime at={comment.created_at} thread={thread} />
-        {tail}
-      </div>
-      <div className="comment-body">
-        <Markdown text={comment.body} />
-      </div>
-    </div>
+    <CommentView
+      comment={comment}
+      time={<CommentTime at={comment.created_at} thread={thread} />}
+    />
   );
 }
 
@@ -100,7 +83,7 @@ function DraftComment({
   return (
     <div className="comment comment-draft">
       <div className="comment-head">
-        <span className="byline byline-reviewer">Reviewer</span>
+        <Byline writer="reviewer" />
         <span className="draft-label">Draft</span>
         <CommentTime at={draft.created_at} thread={thread} />
         {!editing ? (
@@ -156,99 +139,41 @@ function DraftComment({
   );
 }
 
-/** The draft editor a thread opens: `resolved` is the resolve-checkbox
- * default (reply keeps the thread's state, reopen flips it to open), and
- * `isReply` only picks the placeholder. */
-interface ThreadEditor {
-  isReply: boolean;
-  resolved: boolean;
-}
-
-/** Whether a thread is open or resolved. A state that the reviewer
- * drafted and did not submit shows as a draft: the icon is the one of the
- * drafted state, and that state is in the title. */
-function ThreadState({
-  resolved,
-  pending,
-}: {
-  resolved: boolean;
-  pending: boolean;
-}) {
-  const state = resolved ? "Resolved" : "Open";
-  return (
-    <span
-      className={pending ? "status draft-label" : "status"}
-      title={pending ? `${state} once you submit the review` : undefined}
-    >
-      {resolved ? (
-        <Check size={14} aria-hidden />
-      ) : (
-        <span className="dot dot-amber" />
-      )}
-      {pending ? "Draft" : state}
-    </span>
-  );
-}
-
 const LOST: Partial<Record<AnchorKind, string>> = {
   line: "line rewritten",
   rendered: "file changed",
 };
 
 /**
- * A comment thread: published comments + pending drafts, with reply / resolve
- * / reopen actions. Resolve is one click — it drafts an empty resolution-only
- * draft directly; reply and reopen open the editor with the resolve checkbox
- * pre-set. The decision is drafted on a reply and applied when the review
- * publishes; the thread shows the pending state. A draft-only thread
- * (`id === null`) is just its editable draft — no published comments and no
- * actions yet.
+ * A thread of a change: `ThreadView` with the drafts of the reviewer.
  *
- * A published thread shows in full or as one row. It starts as one row when
- * it is resolved, the page's URL does not link to it, and it carries no
- * draft with text.
- * Both forms have the same head: the toggle at its left and the state at
- * its right.
+ * A reply, a resolution and a reopening are drafts, which the review
+ * publishes, so the thread shows the drafted state as pending. A
+ * draft-only thread (`id === null`) is only its editable draft: it has no
+ * published comments and no actions.
+ *
+ * A published thread starts as one row when it is resolved, the URL of
+ * the page does not link to it, and it has no draft with text.
  */
 export default function CommentThread({ thread }: { thread: UiThread }) {
   const queryClient = useQueryClient();
-  const [editor, setEditor] = useState<ThreadEditor | null>(null);
   const { changeNumber, selected, against, latestRevision, showRange, link } =
     useReview();
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["drafts", changeNumber] });
+
+  const drafts = thread.drafts.map((d) => (
+    <DraftComment
+      key={d.id}
+      draft={d}
+      changeNumber={changeNumber}
+      thread={thread.id}
+    />
+  ));
+  const threadId = thread.id;
+  if (threadId === null)
+    return <div className="thread thread-draft">{drafts}</div>;
 
   const resolved = pendingResolved(thread);
-  const pending = resolved !== thread.resolved;
-
-  const saveDraft = useMutation({
-    mutationFn: (vars: { body: string; resolved?: boolean }) => {
-      // The reply, resolve and reopen actions render only on a published
-      // thread (the !isDraftThread guard).
-      if (thread.id === null) throw new Error("a draft-only thread");
-      return createDraft(changeNumber, {
-        reply: {
-          thread_id: thread.id,
-          body: vars.body,
-          ...(vars.resolved !== undefined ? { resolved: vars.resolved } : {}),
-        },
-      });
-    },
-    onSuccess: () => {
-      setEditor(null);
-      void invalidate();
-    },
-  });
-
-  const isDraftThread = thread.id === null;
-  const linked = linksThread(link, thread.id);
-  // The reviewer's own choice, once they toggle the thread.
-  const [toggled, setToggled] = useState<boolean | null>(null);
-  const collapsed =
-    toggled ??
-    (resolved &&
-      !linked &&
-      thread.drafts.every((d) => d.comment.body.trim().length === 0));
+  const linked = linksThread(link, threadId);
   const since = rangeSince(thread.anchor, selected, against, latestRevision);
   const revision = anchorRevision(thread.anchor);
   // A ported line thread whose lines the amend rewrote is shown on its file.
@@ -258,159 +183,70 @@ export default function CommentThread({ thread }: { thread: UiThread }) {
       ? LOST[kind]
       : undefined;
 
-  const classes = `thread${isDraftThread ? " thread-draft" : ""}${
-    linked ? " thread-linked" : ""
-  }`;
-  const state = <ThreadState resolved={resolved} pending={pending} />;
-
-  // One control in one place for both forms, so that it does not move when
-  // the thread opens or closes.
-  const toggle = (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label={collapsed ? "Expand thread" : "Collapse thread"}
-      aria-expanded={!collapsed}
-      onClick={() => {
-        setToggled(!collapsed);
-      }}
-    >
-      {collapsed ? (
-        <ChevronRight size={14} aria-hidden />
-      ) : (
-        <ChevronDown size={14} aria-hidden />
-      )}
-    </Button>
-  );
-
-  if (!isDraftThread && collapsed) {
-    const count = thread.comments.length;
-    return (
-      <div
-        className={`${classes} thread-collapsed`}
-        data-thread={thread.id ?? undefined}
-      >
-        <div className="comment">
-          {/* The whole head is a mouse shortcut for the toggle, which is the
-              keyboard path. */}
-          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-          <div
-            className="comment-head"
-            onClick={() => {
-              setToggled(false);
-            }}
-          >
-            {toggle}
-            <span className="thread-preview">
-              {thread.comments[0]?.body.trim().split("\n")[0]}
-            </span>
-            <span className="thread-count">
-              {count} comment{count === 1 ? "" : "s"}
-            </span>
-            <span className="thread-tail">{state}</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const tail = (
-    <span className="thread-tail">
-      {thread.ported ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="italic"
-          title="Show the revision this thread was written on"
-          onClick={() => {
-            showRange({
-              against: baseVersion(revision),
-              selected: revision,
-            });
-          }}
-        >
-          ported from r{revision}
-          {lost ? `, ${lost}` : ""}
-        </Button>
-      ) : null}
-      {state}
-    </span>
-  );
-
   return (
-    <div className={classes} data-thread={thread.id ?? undefined}>
-      {thread.comments.map((c, i) => (
-        <PublishedComment
-          key={i}
-          comment={c}
-          thread={thread.id}
-          lead={i === 0 ? toggle : undefined}
-          tail={i === 0 ? tail : undefined}
-        />
-      ))}
-      {thread.drafts.map((d) => (
-        <DraftComment
-          key={d.id}
-          draft={d}
-          changeNumber={changeNumber}
-          thread={thread.id}
-        />
-      ))}
-      {editor ? (
-        <CommentEditor
-          placeholder={editor.isReply ? "Reply…" : "Comment (optional)…"}
-          initialResolved={editor.resolved}
-          resolvedFrom={resolved}
-          saving={saveDraft.isPending}
-          onSave={(body, res) => {
-            saveDraft.mutate({ body, resolved: res });
-          }}
-          onCancel={() => {
-            setEditor(null);
-          }}
-        />
-      ) : null}
-      {!isDraftThread && editor === null ? (
-        <div className="thread-actions">
-          {since ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              title="Show what the author changed after this comment"
-              onClick={() => {
-                showRange(since);
-              }}
-            >
-              Diff against latest
-            </Button>
-          ) : null}
+    <ThreadView
+      comments={thread.comments}
+      resolved={resolved}
+      pending={
+        resolved === thread.resolved ? undefined : "once you submit the review"
+      }
+      className={linked ? "thread-linked" : undefined}
+      id={threadId}
+      startsAsOneRow={
+        resolved &&
+        !linked &&
+        thread.drafts.every((d) => d.comment.body.trim().length === 0)
+      }
+      time={(comment) => (
+        <CommentTime at={comment.created_at} thread={threadId} />
+      )}
+      tail={
+        thread.ported ? (
           <Button
             variant="ghost"
             size="sm"
+            className="italic"
+            title="Show the revision this thread was written on"
             onClick={() => {
-              setEditor({ isReply: true, resolved });
+              showRange({
+                against: baseVersion(revision),
+                selected: revision,
+              });
             }}
           >
-            Reply
+            ported from r{revision}
+            {lost ? `, ${lost}` : ""}
           </Button>
+        ) : null
+      }
+      actions={
+        since ? (
           <Button
+            variant="ghost"
             size="sm"
+            title="Show what the author changed after this comment"
             onClick={() => {
-              // Resolve needs no justification — fires immediately;
-              // Reopen opens the editor so the reviewer must explain
-              // before it publishes.
-              if (resolved) {
-                setEditor({ isReply: false, resolved: false });
-              } else {
-                saveDraft.mutate({ body: "", resolved: true });
-              }
+              showRange(since);
             }}
-            disabled={saveDraft.isPending}
           >
-            {resolved ? "Reopen" : "Resolve"}
+            Diff against latest
           </Button>
-        </div>
-      ) : null}
-    </div>
+        ) : null
+      }
+      onSave={async (body, state) => {
+        await createDraft(changeNumber, {
+          reply: {
+            thread_id: threadId,
+            body,
+            ...(state !== undefined ? { resolved: state } : {}),
+          },
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["drafts", changeNumber],
+        });
+      }}
+    >
+      {drafts}
+    </ThreadView>
   );
 }
