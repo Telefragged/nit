@@ -86,6 +86,7 @@ fn write_wire_types() {
         crate::events::StreamMessage,
         crate::events::Start,
         crate::domain::Lifecycle,
+        crate::domain::Writer,
         crate::domain::Anchor,
         crate::domain::LogAnchor,
         crate::domain::FileAnchor,

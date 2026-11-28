@@ -7,12 +7,8 @@ import type {
   RevisionNumber,
   Side,
   Tags,
+  Writer,
 } from "./types.gen";
-
-/**
- * The side that made an edit.
- */
-export type Writer = "author" | "reviewer";
 
 /**
  * What a link on a line of its own shows on the document page.

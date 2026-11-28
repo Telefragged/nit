@@ -6,36 +6,12 @@ use loro::{
     VersionVector,
 };
 use nit_types::diff::Line;
-use nit_types::domain::LineKind;
+use nit_types::domain::{LineKind, Writer};
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, DiffTag, TextDiff};
 
 const TEXT: &str = "text";
 const WRITERS: &str = "writers";
-
-/// The side that made an edit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Writer {
-    /// The authors of the changes, who edit through the CLI.
-    Author,
-    /// The reviewers, who edit in the browser.
-    Reviewer,
-}
-
-impl Writer {
-    const ALL: [Writer; 2] = [Writer::Author, Writer::Reviewer];
-
-    /// The name of the writer, as the wire spells it.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Writer::Author => "author",
-            Writer::Reviewer => "reviewer",
-        }
-    }
-}
 
 /// One replica of a document.
 ///

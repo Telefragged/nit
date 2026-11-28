@@ -9,7 +9,7 @@ fn write_wire_types() {
     let mut out = String::from(
         "// @generated from crates/nit-document by `nix run .#gen-types` — DO NOT EDIT.\n\
          // Change the Rust types, then regenerate.\n\n\
-         import type {\n  AttachmentHash,\n  ChangeNumber,\n  RevisionNumber,\n  Side,\n  Tags,\n} from \"./types.gen\";\n\n",
+         import type {\n  AttachmentHash,\n  ChangeNumber,\n  RevisionNumber,\n  Side,\n  Tags,\n  Writer,\n} from \"./types.gen\";\n\n",
     );
     macro_rules! emit {
         ($($t:ty),* $(,)?) => {$({
@@ -22,7 +22,6 @@ fn write_wire_types() {
         })*};
     }
     emit!(
-        crate::Writer,
         crate::Reference,
         crate::LineRange,
         crate::PlacedReference,
