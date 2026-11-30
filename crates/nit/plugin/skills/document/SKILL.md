@@ -95,17 +95,19 @@ The header of each hunk contains the first line of the hunk in the old
 and in the new text, counted from 0, and the writers of the hunk. Act
 on the lines: change the code and push, or answer in the document with
 `nit doc`. `nit doc show 3 --since <version>` prints the same diff for
-any earlier version.
+any earlier version, and `--since -` for the whole history.
 
 ## Threads
 
 Reviewers comment on a part of the text in a thread. When a reviewer
-sends the document, print its threads: the id, the first line and the
-state of each, the text that it is on, and its comments. Answer each
-open thread whose last comment is of a reviewer.
+sends the document, print its threads with `nit doc show --since`.
+The threads print below the diff, in the form of the comments of a
+review of a change: `t<id>`, then the comment with the text that its
+thread is on. The part of the id after `t` is the value of `--thread`.
+Answer each open thread whose last comment is of a reviewer.
 
 ```sh
-nit doc threads 3                                         # every thread of the document
+nit doc show 3 --since -                                  # the whole text as a diff, then every thread
 nit doc comment 3 --thread 41@7 -m "The store does."      # reply
 nit doc comment 3 --thread 41@7 --resolve                 # resolve, with or without a body
 nit doc comment 3 --on "revokes the family" -F why.md     # start a thread on text that occurs once

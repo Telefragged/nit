@@ -68,11 +68,9 @@ impl Sources {
                 files.insert(key, lines.lines);
             }
         }
-        let terminal = terminal_size::terminal_size_of(std::io::stdout())
-            .map_or(DEFAULT_TERM_WIDTH, |(width, _)| usize::from(width.0));
         Ok(Sources {
             files,
-            width: terminal.saturating_sub(INDENT),
+            width: quote_width(),
         })
     }
 
@@ -83,9 +81,38 @@ impl Sources {
     /// line is not in the sources.
     pub(crate) fn quote(&self, change: ChangeNumber, comment: &CommentInput) -> Option<String> {
         let (key, side, at) = anchored(change, comment)?;
-        let lines = self.files.get(&key)?;
-        quote(&key.2, side, at, lines, comment.body(), self.width)
+        let lines = self.files.get(&key)?.iter().filter_map(|line| {
+            let number = match side {
+                Side::Old => line.old,
+                Side::New => line.new,
+            }?;
+            Some((number, line.text.as_str()))
+        });
+        quote(&key.2, at, lines, comment.body(), self.width)
     }
+}
+
+fn quote_width() -> usize {
+    terminal_size::terminal_size_of(std::io::stdout())
+        .map_or(DEFAULT_TERM_WIDTH, |(width, _)| usize::from(width.0))
+        .saturating_sub(INDENT)
+}
+
+/// A range of characters in a text: the line and the character of its
+/// start and of its end, all counted from 0.
+pub(crate) struct Span {
+    pub(crate) start: (u64, u64),
+    pub(crate) end: (u64, u64),
+}
+
+pub(crate) fn quote_text(path: &str, text: &str, span: &Span, body: &str) -> Option<String> {
+    let at = (
+        span.start.0,
+        span.end.0,
+        Some(span.start.1),
+        Some(span.end.1),
+    );
+    quote(path, at, (0..).zip(text.lines()), body, quote_width())
 }
 
 /// The first and the last line that a comment covers, and the first and
@@ -114,38 +141,18 @@ fn anchored(change: ChangeNumber, comment: &CommentInput) -> Option<(FileKey, Si
     Some(((change, *revision, path.clone()), *side, covered))
 }
 
-/// Renders the lines of `side` that `at` covers, with [`CONTEXT`] lines
-/// around them and `body` attached, all within `width` columns.
-///
-/// Each covered line gets its own underline, from its first non-blank
-/// character unless the selection starts later. A one-line body that fits
-/// after the last underline labels it, as a rustc label does. Any other
-/// body goes under the quote, because a label breaks the gutter at each
-/// line break.
-///
-/// `None` when the side does not contain the anchored lines.
-fn quote(
+fn quote<'a>(
     file: &str,
-    side: Side,
     at: Covered,
-    lines: &[Line],
+    lines: impl Iterator<Item = (u64, &'a str)>,
     body: &str,
     width: usize,
 ) -> Option<String> {
     let (start_line, end_line, start_char, end_char) = at;
-    let first = start_line.saturating_sub(CONTEXT).max(1);
+    let first = start_line.saturating_sub(CONTEXT);
     let last = end_line + CONTEXT;
     let window: Vec<(u64, &str)> = lines
-        .iter()
-        .filter_map(|l| {
-            let number = match side {
-                Side::Old => l.old,
-                Side::New => l.new,
-            }?;
-            (first..=last)
-                .contains(&number)
-                .then_some((number, l.text.as_str()))
-        })
+        .filter(|(number, _)| (first..=last).contains(number))
         .collect();
     if !window.iter().any(|(number, _)| *number == end_line) {
         return None;

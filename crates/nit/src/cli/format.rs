@@ -245,12 +245,24 @@ fn render_comment(c: &CommentInput, quote: Option<String>) -> String {
         ""
     };
     let (anchor, body) = shown(c, quote);
-    let loc = anchor.map_or(String::new(), |a| format!("  {}", anchor_label(a)));
-    let head = match c.thread_id() {
-        Some(id) => format!("    t{id}{loc}{resolved}"),
-        None => format!("    {loc}{resolved}"),
-    };
-    format!("{head}\n{}", indent(&body, 8))
+    let thread = c.thread_id();
+    comment_block(
+        thread.as_ref().map(|id| id as &dyn std::fmt::Display),
+        anchor.map(anchor_label).as_deref(),
+        resolved,
+        &body,
+    )
+}
+
+pub(crate) fn comment_block(
+    thread: Option<&dyn std::fmt::Display>,
+    label: Option<&str>,
+    state: &str,
+    body: &str,
+) -> String {
+    let thread = thread.map_or(String::new(), |id| format!("t{id}"));
+    let label = label.map_or(String::new(), |label| format!("  {label}"));
+    format!("    {thread}{label}{state}\n{}", indent(body, 8))
 }
 
 /// The anchor label and the body that a comment shows.

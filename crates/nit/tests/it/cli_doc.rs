@@ -135,6 +135,7 @@ fn the_author_comments_and_answers_a_thread() {
         &["new", "--title", "Plan", "-F", "-"],
         Some("One.\nTwo.\nThree.\n"),
     );
+    let (_, before) = show(&server, &g, None);
     let mut reviewer = replica(&server, 1);
     let start = reviewer.version();
     let thread = reviewer
@@ -158,12 +159,41 @@ fn the_author_comments_and_answers_a_thread() {
         .and_then(|rest| rest.strip_suffix(" on document 1  line 2  open\n"))
         .unwrap_or_else(|| panic!("{out}{err}"));
     assert!(started, "{err}");
+    let threads = format!(
+        "author:
+    t{id}  [resolved]
+          ╭▸ document 1:1:1
+          │
+        0 │ One.
+        1 │ Two.
+          │ ━━━━ It follows one.
+        2 │ Three.
+          ╰╴
+    t{second}
+          ╭▸ document 1:2:1
+          │
+        0 │ One.
+        1 │ Two.
+        2 │ Three.
+          │ ━━━━━━
+          │
+          ╰ Is three
+            needed?
+reviewer:
+    t{id}  [resolved]
+          ╭▸ document 1:1:1
+          │
+        0 │ One.
+        1 │ Two.
+          │ ━━━━ Why two?
+        2 │ Three.
+          ╰╴
+"
+    );
+    assert_eq!(show(&server, &g, Some(&before)).0, threads);
     assert_eq!(
-        ok(&server, &g, &["threads", "1"], None),
-        format!(
-            "thread {id}  line 1  resolved\n> Two.\nreviewer: Why two?\nauthor: It follows one.\n\
-             thread {second}  line 2  open\n> Three.\nauthor: Is three\n  needed?\n"
-        )
+        show(&server, &g, Some("-")).0,
+        format!("@@ -0,0 +0,3 @@ by author\n+One.\n+Two.\n+Three.\n{threads}")
     );
 
     let (started, _, err) = comment(&["--on", ".", "-m", "x"]);

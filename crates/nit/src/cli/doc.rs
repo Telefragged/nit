@@ -4,12 +4,13 @@ use anyhow::{Context, Result};
 use nit_document::wire::{
     CreateDocument, DocumentList, DocumentNumber, DocumentQuery, DocumentSummary,
 };
-use nit_document::{Document, DocumentThread, Edit, ThreadId, Version, Writer};
+use nit_document::{Document, DocumentThread, Edit, TextRange, ThreadId, Version, Writer};
 
 use super::client::{Client, ServerOpt, server_url};
 use super::comment::{CommentBody, read_body};
-use super::format::{print_opened, print_replied, thread_state};
+use super::format::{comment_block, print_opened, print_replied};
 use super::git::discover_repo;
+use super::snippet::{Span, quote_text};
 use super::tags::{observed_tags, selection_tag};
 
 #[derive(clap::Args)]
@@ -36,8 +37,11 @@ enum DocCmd {
     /// Print the Markdown text of a document on stdout, exactly as stored, and its version on stderr
     Show {
         document: DocumentNumber,
-        /// Print the lines that differ from this version as a diff. Each hunk header contains
-        /// the 0-based first line in the old and the new text, and the writers of the hunk
+        /// Print what changed after this version (`-` for all of it): the lines as a diff, then
+        /// the threads. Each hunk header contains the 0-based first line in the old and the new
+        /// text, and the writers of the hunk. The threads print as the comments of a review in
+        /// `nit log`, for each writer: the comments added after the version, with the text that
+        /// the thread is on
         #[arg(long)]
         since: Option<Version>,
     },
@@ -63,9 +67,6 @@ enum DocCmd {
         #[arg(short = 'F', long = "file")]
         file: String,
     },
-    /// Print the threads of a document: the id, the state and the 0-based first line of each,
-    /// the text that it is on, and its comments
-    Threads { document: DocumentNumber },
     /// Comment on a document: start a thread (--on) or reply to one (--thread)
     #[command(group = clap::ArgGroup::new("target").required(true))]
     Comment {
@@ -117,11 +118,6 @@ pub fn doc(args: DocArgs) -> Result<()> {
             })
             .map(drop)
         }
-        DocCmd::Threads { document } => {
-            let replica = load(&client, document)?;
-            print!("{}", render_threads(&replica.text(), &replica.threads()));
-            Ok(())
-        }
         DocCmd::Comment {
             document,
             on,
@@ -156,7 +152,8 @@ pub fn doc(args: DocArgs) -> Result<()> {
                 if replied {
                     print_replied(thread, &on);
                 } else {
-                    print_opened(thread, &on, &place(&replica.text(), thread));
+                    let line = span(&replica.text(), thread.anchor).start.0;
+                    print_opened(thread, &on, &format!("line {line}"));
                 }
             }
             Ok(())
@@ -207,6 +204,11 @@ fn show(client: &Client, document: DocumentNumber, since: Option<&Version>) -> R
     let version = replica.version();
     if let Some(since) = since {
         print!("{}", render_edits(&replica.edits_since(since)?));
+        let text = replica.text();
+        for writer in Writer::ALL {
+            let threads = replica.threads_since(since, writer)?;
+            print!("{}", render_threads(document, &text, writer, &threads));
+        }
         eprintln!("document {document}  version {version}  since {since}");
     } else {
         print!("{}", replica.text());
@@ -253,36 +255,63 @@ pub(super) fn read_text(file: &str) -> Result<String> {
     }
 }
 
-fn place(text: &str, thread: &DocumentThread) -> String {
-    let line = text
-        .chars()
-        .take(thread.anchor.start)
-        .filter(|c| *c == '\n')
-        .count();
-    format!("line {line}")
+fn span(text: &str, range: TextRange) -> Span {
+    let at = |offset: usize| {
+        text.chars().take(offset).fold((0, 0), |(line, column), c| {
+            if c == '\n' {
+                (line + 1, 0)
+            } else {
+                (line, column + 1)
+            }
+        })
+    };
+    let start = at(range.start);
+    let end = if range.end > range.start {
+        let (line, last) = at(range.end - 1);
+        (line, last + 1)
+    } else {
+        start
+    };
+    Span { start, end }
 }
 
-pub(crate) fn render_threads(text: &str, threads: &[DocumentThread]) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::new();
+pub(crate) fn render_threads(
+    document: DocumentNumber,
+    text: &str,
+    writer: Writer,
+    threads: &[DocumentThread],
+) -> String {
+    if threads.is_empty() {
+        return String::new();
+    }
+    let path = format!("document {document}");
+    let mut out = format!("{}:\n", writer.as_str());
     for thread in threads {
-        writeln!(
-            out,
-            "thread {}  {}  {}",
-            thread.id,
-            place(text, thread),
-            thread_state(thread.resolved)
-        )
-        .expect("a string accepts text");
-        let on: String = chars[thread.anchor.start..thread.anchor.end]
-            .iter()
-            .collect();
-        for line in on.lines() {
-            writeln!(out, "> {line}").expect("a string accepts text");
+        let id = thread.id;
+        let span = span(text, thread.anchor);
+        let ((start_line, start_char), (end_line, end_char)) = (span.start, span.end);
+        let range = format!("{path}:{start_line}:{start_char}-{end_line}:{end_char}");
+        let state = match (thread.resolved, thread.comments.is_empty()) {
+            (true, _) => "  [resolved]",
+            (false, true) => "  [open]",
+            (false, false) => "",
+        };
+        if thread.comments.is_empty() {
+            writeln!(out, "    t{id}  {range}{state}").expect("a string accepts text");
         }
-        for comment in &thread.comments {
-            let body = comment.body.trim_end().replace('\n', "\n  ");
-            writeln!(out, "{}: {body}", comment.writer.as_str()).expect("a string accepts text");
+        for (n, comment) in thread.comments.iter().enumerate() {
+            let body = comment.body.trim_end();
+            let quote = (n == 0)
+                .then(|| quote_text(&path, text, &span, body))
+                .flatten();
+            let label = (n == 0 && quote.is_none()).then_some(range.as_str());
+            let state = if n + 1 == thread.comments.len() {
+                state
+            } else {
+                ""
+            };
+            let block = comment_block(Some(&id), label, state, quote.as_deref().unwrap_or(body));
+            writeln!(out, "{block}").expect("a string accepts text");
         }
     }
     out
