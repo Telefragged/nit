@@ -3,7 +3,7 @@
 // marks — the offsets the comment-range contract anchors to.
 
 import { describe, expect, it } from "vitest";
-import { highlight, markTextRange } from "./highlight";
+import { highlight, markTextRange, tokens } from "./highlight";
 
 function parse(html: string): DocumentFragment {
   const tpl = document.createElement("template");
@@ -39,5 +39,20 @@ describe("markTextRange", () => {
     const html = highlight(raw, null);
     expect(parse(markTextRange(html, 2, 99, "m")).textContent).toBe(raw);
     expect(markTextRange(html, 3, 3, "m")).toBe(html);
+  });
+});
+
+describe("tokens", () => {
+  it("has the range of each token of a text, past an escaped character", () => {
+    const text = 'let a = "<b>";';
+    const found = tokens(text, "rust");
+    const texts = found.map(({ from, to }) => text.slice(from, to));
+    expect(texts[0]).toBe("let");
+    expect(texts.at(-1)).toBe('"<b>"');
+    expect(found[0]?.className).toBe("hljs-keyword");
+  });
+
+  it("has no token for a text without a language", () => {
+    expect(tokens("let a = 1;", null)).toEqual([]);
   });
 });

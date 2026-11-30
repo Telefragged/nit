@@ -34,6 +34,7 @@ import {
   SourceBlock,
   sourceRange,
 } from "../../lib/editorMarkdown";
+import { type Token, tokens } from "../../lib/highlight";
 import { referencesByLine } from "../../lib/reference";
 import { selectedSource } from "../../lib/selection";
 import { useShortcut } from "../../lib/shortcutKey";
@@ -117,8 +118,29 @@ interface Marked {
   below: ReadonlyMap<number, HTMLElement>;
 }
 
+const codeTokens = new WeakMap<Node, Token[]>();
+
+function codeDecorations(doc: Node): Decoration[] {
+  const all: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "codeBlock") return true;
+    let found = codeTokens.get(node);
+    if (!found) {
+      found = tokens(node.textContent, node.attrs.language as string | null);
+      codeTokens.set(node, found);
+    }
+    for (const { from, to, className } of found)
+      all.push(
+        Decoration.inline(pos + 1 + from, pos + 1 + to, { class: className }),
+      );
+    return false;
+  });
+  return all;
+}
+
 function decorations(doc: Node, { marks, marked, below }: Marked) {
   const all = [
+    ...codeDecorations(doc),
     ...marks.flatMap(({ range, thread }) =>
       rangeSpans(doc, range).map(({ from, to }) =>
         Decoration.inline(from, to, {
