@@ -40,6 +40,7 @@ import FloatingComment from "../FloatingComment";
 import TextEditor from "../TextEditor";
 import ThreadView from "../ThreadView";
 import DocumentBlock from "./DocumentBlock";
+import SelectionToolbar from "./SelectionToolbar";
 
 interface Shown {
   references: ReadonlyMap<number, Reference>;
@@ -391,6 +392,14 @@ export default function DocumentEditor({
             threadView(thread, true)
           ) : null}
         </FloatingComment>
+      ) : null}
+      {editable ? (
+        <SelectionToolbar
+          editor={editor}
+          onComment={() => {
+            commentOnSelection.current();
+          }}
+        />
       ) : null}
       <EditorContent editor={editor} />
       {[...below].map(([line, element]) =>

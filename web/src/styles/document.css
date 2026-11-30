@@ -93,9 +93,37 @@
   }
 }
 
-.floating-comment-origin {
+.floating-comment-origin,
+.selection-toolbar-origin {
   position: relative;
   height: 0;
+}
+
+.selection-toolbar {
+  position: absolute;
+  z-index: var(--z-file-popup);
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-overlay);
+  animation: panel-in 120ms ease-out;
+}
+
+.selection-toolbar.leaving {
+  animation: panel-out 120ms ease-in forwards;
+  pointer-events: none;
+}
+
+.link-address {
+  width: 280px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--color-input);
+  border-radius: 6px;
+  background: var(--color-background);
+  font-size: 13px;
+  color: var(--color-foreground);
 }
 
 .floating-comment-origin > .place-panel {
