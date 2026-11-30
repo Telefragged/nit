@@ -68,7 +68,7 @@ function SourceBlockView({ node }: ReactNodeViewProps) {
     [line, source],
   );
   return (
-    <NodeViewWrapper contentEditable={false}>
+    <NodeViewWrapper contentEditable={false} tabIndex={-1}>
       {blocks.map((block) => (
         <DocumentBlock
           key={block.lines[0]}
@@ -90,7 +90,10 @@ function SourceBlockView({ node }: ReactNodeViewProps) {
 const editorExtensions = extensions.map((extension) =>
   extension === SourceBlock
     ? SourceBlock.extend({
-        addNodeView: () => ReactNodeViewRenderer(SourceBlockView),
+        // The page handles each event inside a source block: a press on
+        // a file header, a selection of its code, a comment on it.
+        addNodeView: () =>
+          ReactNodeViewRenderer(SourceBlockView, { stopEvent: () => true }),
       })
     : extension,
 );
@@ -194,8 +197,8 @@ function Decorations({
  * in that text, or the caret in it, opens the thread: the text is marked, and the thread
  * floats below it with an editor for a reply. Ctrl+Alt+M opens an editor
  * for a comment on the selected text in the same place, and the thread
- * that the comment starts stays open. In a text without `onEdit`, the
- * `c` key does the same. A press outside the floating panel closes it,
+ * that the comment starts stays open. Outside editable text, the `c`
+ * key does the same. A press outside the floating panel closes it,
  * after a confirmation when its editor has text. A resolved thread has
  * no mark. An open thread whose text is gone shows below the block that
  * contains its place.
@@ -332,7 +335,7 @@ export default function DocumentEditor({
   }, [editor, show]);
   useShortcut(
     "c",
-    !editable,
+    true,
     useCallback(() => {
       commentOnSelection.current();
     }, []),
