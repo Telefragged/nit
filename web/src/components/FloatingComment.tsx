@@ -10,9 +10,13 @@ import FloatingPanel from "./diff/FloatingPanel";
 const GAP_BELOW_TEXT = 6;
 
 export default function FloatingComment({
+  leaving,
+  onLeft,
   onPressOutside,
   children,
 }: {
+  leaving: boolean;
+  onLeft: () => void;
   onPressOutside: (press: MouseEvent) => void;
   children: ReactNode;
 }) {
@@ -24,6 +28,7 @@ export default function FloatingComment({
     setPlaced(element !== null);
   }, []);
   useLayoutEffect(() => {
+    if (leaving) return;
     const from = origin.current?.getBoundingClientRect();
     const texts = [
       ...(origin.current?.parentElement?.querySelectorAll(
@@ -40,7 +45,14 @@ export default function FloatingComment({
   });
   return (
     <div className="floating-comment-origin" ref={attach}>
-      <div className="place-panel" ref={place} hidden>
+      <div
+        className={`place-panel${leaving ? " leaving" : ""}`}
+        ref={place}
+        hidden
+        onAnimationEnd={({ target, currentTarget }) => {
+          if (leaving && target === currentTarget) onLeft();
+        }}
+      >
         <FloatingPanel onPressOutside={onPressOutside}>
           {placed ? children : null}
         </FloatingPanel>
