@@ -51,11 +51,39 @@
 .document-page .comment-range-active {
   border-bottom: 2px solid var(--color-mark-strong);
   background-clip: padding-box;
+  transition: background-color 120ms ease-out;
+}
+
+@starting-style {
+  .document-page .comment-range-active {
+    background-color: transparent;
+  }
 }
 
 .floating-comment-origin {
   position: relative;
   height: 0;
+}
+
+.floating-comment-origin > .place-panel {
+  animation: panel-in 120ms ease-out;
+}
+
+.floating-comment-origin > .place-panel.leaving {
+  animation: panel-out 120ms ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes panel-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .block-tools {

@@ -186,14 +186,22 @@ export default function DocumentBlocks({
   actions: DocumentActions;
 }) {
   const edits = actions.text;
-  const [open, setOpen] = useState<FloatingTarget | null>(null);
+  const [floating, setFloating] = useState<{
+    target: FloatingTarget;
+    leaving: boolean;
+  } | null>(null);
+  const open = floating && !floating.leaving ? floating.target : null;
   const unsaved = useRef(false);
   const setUnsaved = useCallback((dirty: boolean) => {
     unsaved.current = dirty;
   }, []);
   const show = useCallback((next: FloatingTarget | null) => {
     if (!confirmDiscard(unsaved.current)) return false;
-    setOpen(next);
+    setFloating((shown) =>
+      next
+        ? { target: next, leaving: false }
+        : shown && { ...shown, leaving: true },
+    );
     return true;
   }, []);
   const openThread = open && "thread" in open ? open.thread : null;
@@ -212,12 +220,12 @@ export default function DocumentBlocks({
     [open, openThread, show],
   );
   useEffect(() => {
-    if (open) return;
+    if (floating) return;
     document.addEventListener("click", press);
     return () => {
       document.removeEventListener("click", press);
     };
-  }, [open, press]);
+  }, [floating, press]);
   const blocks = useMemo(() => {
     const lines = text.split("\n");
     const seen = new Map<string, number>();
@@ -258,8 +266,13 @@ export default function DocumentBlocks({
   const close = () => {
     show(null);
   };
+  const target = floating?.target;
   const thread = threads.find(
-    (thread) => thread.id === openThread && !thread.resolved,
+    (thread) =>
+      target &&
+      "thread" in target &&
+      thread.id === target.thread &&
+      !thread.resolved,
   );
   const threadView = (thread: DocumentThread, floating: boolean) => (
     <ThreadView
@@ -282,12 +295,19 @@ export default function DocumentBlocks({
   const marked =
     open && "range" in open
       ? open.range
-      : thread && "range" in thread.anchor
+      : open && thread && "range" in thread.anchor
         ? thread.anchor.range
         : undefined;
-  const float = marked ? (
-    <FloatingComment key="floating" onPressOutside={press}>
-      {open && "range" in open ? (
+  const float = floating ? (
+    <FloatingComment
+      key="floating"
+      leaving={floating.leaving}
+      onLeft={() => {
+        setFloating(null);
+      }}
+      onPressOutside={press}
+    >
+      {target && "range" in target ? (
         <TextEditor
           placeholder="Leave a comment…"
           saveLabel="Comment"
@@ -295,9 +315,13 @@ export default function DocumentBlocks({
           cancelButton={false}
           onDirtyChange={setUnsaved}
           onSave={(body) => {
-            const thread = actions.comment(open.range, body);
+            const thread = actions.comment(target.range, body);
             unsaved.current = false;
-            setOpen(thread === undefined ? null : { thread });
+            setFloating(
+              thread === undefined
+                ? null
+                : { target: { thread }, leaving: false },
+            );
           }}
           onCancel={close}
         />
