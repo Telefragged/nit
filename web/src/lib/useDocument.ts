@@ -11,7 +11,6 @@ interface Live {
   replica: DocumentReplica;
   synced: Version;
   posts: Promise<void>;
-  held: Uint8Array[] | null;
 }
 
 /** A thread of a document, as the replica returns it: its anchor is the
@@ -50,10 +49,6 @@ export interface LiveDocument {
   /** Adds the comment `body` to a thread, marks it as resolved or as
    * open again, or both, and posts the edit. */
   reply: (thread: ThreadId, body: string, resolved?: boolean) => void;
-  /** Stops the merge of incoming updates, so the text of the replica
-   * stays the text that an open editor started from. Returns the function
-   * that merges the updates that arrived since. */
-  hold: () => () => void;
   /** Resolves after the post of every edit so far. */
   posted: () => Promise<void>;
   /** Every line of the texts at two versions of the replica, as the
@@ -112,7 +107,6 @@ export function useDocument(number: number): LiveDocument {
           replica,
           synced: replica.version(),
           posts: Promise.resolve(),
-          held: null,
         };
         live.current = doc;
         show(replica);
@@ -120,8 +114,7 @@ export function useDocument(number: number): LiveDocument {
           number,
           () => replica.version(),
           (update) => {
-            if (doc.held) doc.held.push(update);
-            else merge(replica, [update]);
+            merge(replica, [update]);
           },
         );
       })
@@ -207,18 +200,6 @@ export function useDocument(number: number): LiveDocument {
     [loaded],
   );
 
-  const hold = useCallback(() => {
-    const doc = live.current;
-    if (!doc) return () => undefined;
-    const held: Uint8Array[] = [];
-    doc.held = held;
-    return () => {
-      if (doc.held !== held) return;
-      doc.held = null;
-      if (live.current === doc) merge(doc.replica, held);
-    };
-  }, [merge]);
-
   const posted = useCallback(
     () => live.current?.posts ?? Promise.resolve(),
     [],
@@ -243,7 +224,6 @@ export function useDocument(number: number): LiveDocument {
     threadsAt,
     comment,
     reply,
-    hold,
     posted,
     lines,
   };

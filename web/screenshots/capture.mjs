@@ -375,13 +375,14 @@ const captures = [
     path: "/documents/1",
     fullPage: false,
     actions: async (page) => {
-      await clickNow(page.getByRole("button", { name: "Edit block" }).first());
-      const editor = page.locator(".document-block textarea");
-      await fillNow(
-        editor,
-        "Three changes add rotation of refresh tokens. Read the schema first.",
+      await clickNow(page.locator(".document-editor p").first());
+      await page.keyboard.press("End");
+      await page.keyboard.type(" Read the schema first.");
+      await untilDom(page, () =>
+        document
+          .querySelector(".document-editor p")
+          ?.textContent.includes("Read the schema first."),
       );
-      await editor.hover();
     },
   },
   {
@@ -389,10 +390,24 @@ const captures = [
     path: "/documents/1",
     fullPage: false,
     actions: async (page) => {
+      await page.locator(".document-editor").focus();
       await page.locator(".document-page p code").first().selectText();
-      await page.keyboard.press("c");
-      await untilDom(page, () =>
-        document.activeElement?.matches(".floating-panel textarea"),
+      await page.keyboard.press("Control+Alt+m");
+      // The editor takes the focus in an effect, after the last mutation
+      // of its mount.
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const focused = () =>
+              document.activeElement?.matches(".floating-panel textarea");
+            const onFocus = () => {
+              if (!focused()) return;
+              document.removeEventListener("focusin", onFocus);
+              resolve();
+            };
+            document.addEventListener("focusin", onFocus);
+            onFocus();
+          }),
       );
       await page.keyboard.type(
         "How does the store detect an earlier rotation?",
