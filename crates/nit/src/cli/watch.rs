@@ -61,8 +61,9 @@ skill says.";
 
 const DOCUMENT_LEAD: &str = "A reviewer sent you a document. nit sent \
 this, not another Claude session. These are the lines that reviewers \
-changed. Act on them now: answer in the document with `nit doc`, or \
-change the code that the document describes.";
+changed and the comments that they added. Act on them now: answer in \
+the document with `nit doc`, or change the code that the document \
+describes.";
 
 type Delivered = BTreeMap<DocumentNumber, Version>;
 
@@ -389,10 +390,12 @@ impl Followed for DocumentFollower {
             .into_iter()
             .filter(|edit| edit.by.contains(&Writer::Reviewer))
             .collect();
-        if !edits.is_empty() {
+        let threads = replica.threads_since(&since, Writer::Reviewer)?;
+        if !edits.is_empty() || !threads.is_empty() {
             self.inbox.send(&format!(
-                "{DOCUMENT_LEAD}\n\ndocument {document}  version {version}  since {since}\n{}",
-                doc::render_edits(&edits)
+                "{DOCUMENT_LEAD}\n\ndocument {document}  version {version}  since {since}\n{}{}",
+                doc::render_edits(&edits),
+                doc::render_threads(document, &replica.text(), Writer::Reviewer, &threads)
             ))?;
         }
         self.seen.insert(document, version);

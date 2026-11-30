@@ -17,7 +17,7 @@ use common::{
     GitRepo, TestServer, change_by_id, first_repo_id, get_changes, http_post, in_checkout, msg,
     nit, nit_env, nit_register, nit_spawn, post, replica, review,
 };
-use nit_document::Writer;
+use nit_document::{Document, Writer};
 
 const I001: &str = "I0010000000000000000000000000000000000000";
 const I002: &str = "I0020000000000000000000000000000000000000";
@@ -128,6 +128,10 @@ fn reviewer_sends(server: &TestServer, old: &str, new: &str) {
     reviewer.editor(Writer::Reviewer).replace(old, new).unwrap();
     let (st, res) = post(server, 1, &reviewer, &start);
     assert_eq!(st, 200, "{res}");
+    send(server, &reviewer);
+}
+
+fn send(server: &TestServer, reviewer: &Document) {
     let (st, res) = http_post(
         &server.url("/api/documents/1/send"),
         &serde_json::json!(reviewer.version()),
@@ -170,6 +174,74 @@ fn watch_posts_a_sent_document_to_the_inbox() {
     assert!(
         !text.contains("It is small."),
         "a line of the author is absent: {text}"
+    );
+}
+
+#[test]
+fn watch_posts_the_comments_of_a_sent_document_to_the_inbox() {
+    let (g, server, inbox, _) = session();
+    let plan = g.dir.path().join("plan.md");
+    std::fs::write(&plan, "The plan.\nIt is small.\n").unwrap();
+    let plan = plan.to_str().expect("utf-8 path");
+    let (ok, _, err) = nit(&server, &g, &["doc", "new", "--title", "Plan", "-F", plan]);
+    assert!(ok, "doc new failed: {err}");
+    let comment = ["doc", "comment", "1", "--on", "plan", "-m", "A draft."];
+    let (ok, _, err) = nit(&server, &g, &comment);
+    assert!(ok, "doc comment failed: {err}");
+    let _watch = nit_spawn(&server, &g, &inbox.args(), &[]);
+
+    let mut reviewer = replica(&server, 1);
+    let start = reviewer.version();
+    let [of_author] = reviewer.threads().try_into().expect("one thread");
+    let mut editor = reviewer.editor(Writer::Reviewer);
+    editor.reply(of_author.id, "Which plan?", None).unwrap();
+    let started = editor.comment(16, 21, "How small?\nIn lines.").unwrap();
+    let (st, res) = post(&server, 1, &reviewer, &start);
+    assert_eq!(st, 200, "{res}");
+    send(&server, &reviewer);
+
+    let text = posted_text(&inbox.next());
+    let (_, threads) = text.split_once("  since ").expect("a header");
+    let (_, threads) = threads.split_once('\n').expect("the threads");
+    assert_eq!(
+        threads,
+        format!(
+            "reviewer:
+    t{}
+          ╭▸ document 1:0:5
+          │
+        0 │ The plan.
+          │     ━━━━ Which plan?
+        1 │ It is small.
+          ╰╴
+    t{started}
+          ╭▸ document 1:1:7
+          │
+        0 │ The plan.
+        1 │ It is small.
+          │       ━━━━━
+          │
+          ╰ How small?
+            In lines.
+",
+            of_author.id
+        )
+    );
+
+    let start = reviewer.version();
+    reviewer
+        .editor(Writer::Reviewer)
+        .reply(started, "", Some(true))
+        .unwrap();
+    let (st, res) = post(&server, 1, &reviewer, &start);
+    assert_eq!(st, 200, "{res}");
+    send(&server, &reviewer);
+    let text = posted_text(&inbox.next());
+    assert!(
+        text.ends_with(&format!(
+            "\nreviewer:\n    t{started}  document 1:1:6-1:11  [resolved]\n"
+        )),
+        "{text}"
     );
 }
 
