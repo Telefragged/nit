@@ -28,6 +28,11 @@ export function shortcutKey(e: KeyboardEvent): string | null {
     return null;
   const el = e.target as HTMLElement | null;
   if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return null;
+  const editable =
+    el instanceof Element
+      ? el.closest("[contenteditable]")?.getAttribute("contenteditable")
+      : null;
+  if (editable != null && editable !== "false") return null;
   return (e.shiftKey ? "shift+" : "") + e.key.toLowerCase();
 }
 
