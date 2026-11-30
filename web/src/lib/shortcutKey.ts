@@ -31,12 +31,16 @@ export function shortcutKey(e: KeyboardEvent): string | null {
   return (e.shiftKey ? "shift+" : "") + e.key.toLowerCase();
 }
 
-/** Runs `action` on each keypress of the shortcut `key`, while `enabled`. */
+/** Runs `action` on each keypress of the shortcut `key`, while `enabled`.
+ * The key has no other effect, so an editor that `action` opens does not
+ * receive the character. */
 export function useShortcut(key: string, enabled: boolean, action: () => void) {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (shortcutKey(e) === key) action();
+      if (shortcutKey(e) !== key) return;
+      e.preventDefault();
+      action();
     };
     window.addEventListener("keydown", onKey);
     return () => {
