@@ -73,7 +73,7 @@ let
     src = src.npm;
     inherit nodejs;
     name = "nit-web-npm-deps";
-    hash = "sha256-oMTHGgsCHFakYZKUBZBW7tEa7GcwxZFexJNlK8GQq+E=";
+    hash = "sha256-xdKZsij7kqPpODKdXZWx/UVh1L9L8ZjYb6OmgLdKx68=";
   };
 
   # The installed npm dependencies. Every web derivation copies them, so
