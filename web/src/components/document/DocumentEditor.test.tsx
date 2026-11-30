@@ -1,16 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, test } from "vitest";
 import { referencesByLine } from "../../lib/reference";
+import type { DocumentThread } from "../../lib/useDocument";
 import DocumentEditor from "./DocumentEditor";
 
-const editor = (text: string) => (
+const editor = (text: string, threads: DocumentThread[] = []) => (
   <MemoryRouter>
     <QueryClientProvider client={new QueryClient()}>
       <DocumentEditor
         text={text}
         references={referencesByLine(text)}
+        comments={{
+          threads,
+          comment: () => undefined,
+          reply: () => undefined,
+        }}
         onEdit={() => undefined}
       />
     </QueryClientProvider>
@@ -35,4 +41,22 @@ test("a new text replaces only the blocks that differ", () => {
   expect(screen.getByText("First.")).toBe(first);
   expect(screen.getByText("Second, changed.")).toBeTruthy();
   expect(screen.getByText("Third.")).toBeTruthy();
+});
+
+test("a press on the text of a thread opens the thread", () => {
+  const thread: DocumentThread = {
+    id: "40@2",
+    anchor: {
+      range: { start_line: 1, start_char: 5, end_line: 1, end_char: 13 },
+    },
+    resolved: false,
+    comments: [
+      { writer: "reviewer", created_at: "2026-01-01T00:00:00Z", body: "Why?" },
+    ],
+  };
+  render(editor("Some **bold** text.\n", [thread]));
+  const mark = document.querySelector("[data-thread-mark]");
+  expect(mark?.textContent).toBe("bold");
+  if (mark) fireEvent.click(mark);
+  expect(screen.getByText("Why?")).toBeTruthy();
 });
