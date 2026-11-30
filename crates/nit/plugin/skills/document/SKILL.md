@@ -100,11 +100,14 @@ any earlier version, and `--since -` for the whole history.
 ## Threads
 
 Reviewers comment on a part of the text in a thread. When a reviewer
-sends the document, print its threads with `nit doc show --since`.
-The threads print below the diff, in the form of the comments of a
-review of a change: `t<id>`, then the comment with the text that its
-thread is on. The part of the id after `t` is the value of `--thread`.
-Answer each open thread whose last comment is of a reviewer.
+sends the document, the watch also delivers the comments that the
+reviewers added, in the form of the comments of a review of a change:
+`t<id>`, then the comment with the text that its thread is on. The
+part of the id after `t` is the value of `--thread`. A thread without
+a comment is one that a reviewer resolved or opened again. Answer each
+open thread that the watch delivers.
+`nit doc show --since` prints the threads below the diff, with the
+comments of authors too.
 
 ```sh
 nit doc show 3 --since -                                  # the whole text as a diff, then every thread
