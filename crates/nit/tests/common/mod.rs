@@ -663,16 +663,8 @@ pub fn post(
     )
 }
 
-/// A running `nit` process, so the test can act while a watch runs.
-///
-/// A reader thread drains each of the child's pipes, so the test wakes on
-/// what the child writes.
 pub struct RunningNit {
     child: std::process::Child,
-    /// The whole stdout, sent once the child closes the pipe.
-    stdout: std::sync::mpsc::Receiver<String>,
-    /// The whole stderr, sent once the child closes the pipe.
-    stderr: std::sync::mpsc::Receiver<String>,
 }
 
 /// Spawns `nit` with the harness variables it reads, and returns without
@@ -683,46 +675,15 @@ pub fn nit_spawn(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> RunningNit {
-    let mut child = nit_command(server, repo, args)
+    let child = nit_command(server, repo, args)
         .envs(env.iter().copied())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .expect("spawn nit");
-    RunningNit {
-        stdout: read_to_end(child.stdout.take().expect("stdout")),
-        stderr: read_to_end(child.stderr.take().expect("stderr")),
-        child,
-    }
+    RunningNit { child }
 }
 
-/// Reads the pipe to its end and sends the whole text. The send is the
-/// child's EOF on that pipe, which is the child exiting.
-///
-/// One thread per pipe: a child that fills the pipe nobody is reading
-/// would block against a reader that takes them in turn.
-fn read_to_end(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = std::io::Read::read_to_string(&mut pipe, &mut text);
-        let _ = tx.send(text);
-    });
-    rx
-}
-
-impl RunningNit {
-    /// Waits for the process to exit and returns its output.
-    pub fn finish(mut self) -> (bool, Value, String) {
-        let stdout = self.stdout.recv().unwrap_or_default();
-        let status = self.child.wait().expect("wait");
-        let stderr = self.stderr.recv().unwrap_or_default();
-        (status.success(), parse_stdout(&stdout), stderr)
-    }
-}
-
-/// Kills the child, so neither a watch a test left running nor its reader
-/// threads outlive the test that spawned it.
 impl Drop for RunningNit {
     fn drop(&mut self) {
         let _ = self.child.kill();
