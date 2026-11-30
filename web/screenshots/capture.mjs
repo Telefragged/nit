@@ -386,6 +386,24 @@ const captures = [
     },
   },
   {
+    name: "document-toolbar",
+    path: "/documents/1",
+    fullPage: false,
+    actions: async (page) => {
+      await page.locator(".document-editor").focus();
+      await page.locator(".document-editor p").nth(1).selectText();
+      await untilDom(
+        page,
+        () => document.querySelector(".selection-toolbar") !== null,
+      );
+      await page.getByRole("button", { name: "Italic" }).hover();
+      await untilDom(
+        page,
+        () => document.querySelector('[data-slot="tooltip-content"]') !== null,
+      );
+    },
+  },
+  {
     name: "document-thread",
     path: "/documents/1",
     fullPage: false,
