@@ -9,11 +9,11 @@ use anyhow::{Result, bail};
 use nit_types::domain::ChangeId;
 use nit_types::domain::ChangeNumber;
 use nit_types::domain::ChangeProjection;
-use nit_types::domain::ChangeThread;
 use nit_types::domain::FileAnchor;
 use nit_types::domain::LogAnchor;
 use nit_types::domain::Shape;
 use nit_types::domain::Tags;
+use nit_types::domain::Thread;
 use nit_types::domain::{CommentInput, CommentTarget, LogEntry, LogPayload};
 
 use crate::gitscan::short_sha;
@@ -153,24 +153,18 @@ pub(crate) fn short_change_id(change_id: &ChangeId) -> String {
     change_id.as_str().chars().take(8).collect()
 }
 
-/// Confirms a posted comment.
-///
-/// `opened thread N on change M  <anchor>  <state>` for a new thread, or
-/// `replied on thread N (change M)  <state>` for a reply.
-pub(crate) fn print_comment(thread: &ChangeThread, change_number: ChangeNumber, replied: bool) {
-    let state = if thread.resolved { "resolved" } else { "open" };
-    if replied {
-        println!(
-            "replied on thread {} (change {change_number})  {state}",
-            thread.id
-        );
-    } else {
-        println!(
-            "opened thread {} on change {change_number}  {}  {state}",
-            thread.id,
-            anchor_label(&thread.anchor.clone().into_log().1),
-        );
-    }
+pub(crate) fn print_opened<I: std::fmt::Display, A>(thread: &Thread<I, A>, on: &str, place: &str) {
+    let state = thread_state(thread.resolved);
+    println!("opened thread {} on {on}  {place}  {state}", thread.id);
+}
+
+pub(crate) fn print_replied<I: std::fmt::Display, A>(thread: &Thread<I, A>, on: &str) {
+    let state = thread_state(thread.resolved);
+    println!("replied on thread {} ({on})  {state}", thread.id);
+}
+
+pub(crate) fn thread_state(resolved: bool) -> &'static str {
+    if resolved { "resolved" } else { "open" }
 }
 
 /// The multi-line rendering of one log entry (no trailing blank line).
@@ -284,7 +278,7 @@ fn comment_target(thread_id: Option<u64>, anchor: Option<&LogAnchor>) -> Option<
 }
 
 /// The anchor label.
-fn anchor_label(anchor: &LogAnchor) -> String {
+pub(crate) fn anchor_label(anchor: &LogAnchor) -> String {
     match anchor {
         LogAnchor::Change => "(change-level)".to_string(),
         LogAnchor::File { path, anchor, .. } => match anchor {

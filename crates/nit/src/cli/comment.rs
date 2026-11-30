@@ -15,7 +15,7 @@ use nit_types::domain::Side;
 
 use super::client::{Client, ServerOpt, server_url};
 use super::doc::read_text;
-use super::format::{ChangeTarget, print_comment};
+use super::format::{ChangeTarget, anchor_label, print_opened, print_replied};
 
 #[derive(clap::Args)]
 pub struct CommentArgs {
@@ -51,6 +51,14 @@ pub struct CommentArgs {
     /// New thread: revision to anchor to (defaults to the change's latest).
     #[arg(long, conflicts_with = "thread")]
     pub revision: Option<RevisionNumber>,
+    #[command(flatten)]
+    pub comment: CommentBody,
+    #[command(flatten)]
+    pub server: ServerOpt,
+}
+
+#[derive(clap::Args)]
+pub struct CommentBody {
     /// Comment body, markdown (optional only for a `--thread` reply that
     /// just resolves/reopens).
     #[arg(short = 'm', long = "message")]
@@ -65,8 +73,23 @@ pub struct CommentArgs {
     /// Reopen the thread
     #[arg(long, conflicts_with = "resolve")]
     pub unresolve: bool,
-    #[command(flatten)]
-    pub server: ServerOpt,
+}
+
+impl CommentBody {
+    pub(super) fn body(&self) -> Result<String> {
+        match &self.message_file {
+            Some(path) => read_body(path),
+            None => Ok(self.message.clone().unwrap_or_default()),
+        }
+    }
+
+    pub(super) fn resolved(&self) -> Option<bool> {
+        match (self.resolve, self.unresolve) {
+            (true, _) => Some(true),
+            (_, true) => Some(false),
+            (false, false) => None,
+        }
+    }
 }
 
 /// Comment on a change: open a new thread or reply to one.
@@ -77,13 +100,6 @@ pub struct CommentArgs {
 pub fn comment(args: CommentArgs) -> Result<()> {
     let client = Client::new(server_url(args.server.server));
     let change_number = args.target.resolve(&client)?;
-    let resolved = if args.resolve {
-        Some(true)
-    } else if args.unresolve {
-        Some(false)
-    } else {
-        None
-    };
     let anchor = match args.file {
         Some(path) => {
             let range = args
@@ -102,21 +118,26 @@ pub fn comment(args: CommentArgs) -> Result<()> {
         }
         None => LogAnchor::Change,
     };
-    let body = match args.message_file {
-        Some(path) => read_body(&path)?,
-        None => args.message.unwrap_or_default(),
-    };
     let replied = args.thread.is_some();
     let req = NewComment {
         thread_id: args.thread,
         revision: args.revision,
         anchor: Some(anchor),
-        body,
-        resolved,
+        body: args.comment.body()?,
+        resolved: args.comment.resolved(),
     };
     let thread: ChangeThread =
         client.post(&format!("/api/changes/{change_number}/comments"), &req)?;
-    print_comment(&thread, change_number, replied);
+    let on = format!("change {change_number}");
+    if replied {
+        print_replied(&thread, &on);
+    } else {
+        print_opened(
+            &thread,
+            &on,
+            &anchor_label(&thread.anchor.clone().into_log().1),
+        );
+    }
     Ok(())
 }
 

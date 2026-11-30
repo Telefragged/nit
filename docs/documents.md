@@ -62,7 +62,7 @@ The ignored test `write_web_fixture` writes `web/src/api/fixtures/rotationPlan.j
 
 `nit doc show` prints the text exactly as the server stores it, and `nit doc edit` replaces one exact text. `nit doc --help` lists the commands. The plugin skill `nit:document` instructs agents how to use them.
 
-Reviewers send documents to authors with a button. `nit watch` then posts the lines that the reviewers changed to the session of the author, in the form that `nit doc show --since` prints. The watch stores the sent version of each document in its cursor file, and the next diff starts at that version. For documents with no stored version, the diff starts at `Document::last_edit_by` of the author, so it contains only the edits that reviewers made after the last edit of the author.
+Reviewers send documents to authors with a button. `nit watch` then posts the lines that the reviewers changed to the session of the author, in the form that `nit doc show --since` prints. The watch stores the sent version of each document in its cursor file, and the next diff starts at that version. For documents with no stored version, the diff starts at `Document::last_edit_by` of the author, so it contains only the edits that reviewers made after the last edit of the author. `nit doc threads` prints the threads of a document, and `nit doc comment` starts a thread or answers one.
 
 ## Generated files
 

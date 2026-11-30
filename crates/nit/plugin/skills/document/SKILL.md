@@ -96,3 +96,17 @@ and in the new text, counted from 0, and the writers of the hunk. Act
 on the lines: change the code and push, or answer in the document with
 `nit doc`. `nit doc show 3 --since <version>` prints the same diff for
 any earlier version.
+
+## Threads
+
+Reviewers comment on a part of the text in a thread. When a reviewer
+sends the document, print its threads: the id, the first line and the
+state of each, the text that it is on, and its comments. Answer each
+open thread whose last comment is of a reviewer.
+
+```sh
+nit doc threads 3                                         # every thread of the document
+nit doc comment 3 --thread 41@7 -m "The store does."      # reply
+nit doc comment 3 --thread 41@7 --resolve                 # resolve, with or without a body
+nit doc comment 3 --on "revokes the family" -F why.md     # start a thread on text that occurs once
+```
