@@ -39,7 +39,7 @@ import type { DocumentThread } from "../../lib/useDocument";
 import FloatingComment from "../FloatingComment";
 import TextEditor from "../TextEditor";
 import ThreadView from "../ThreadView";
-import { DocumentBlock } from "./DocumentBlocks";
+import DocumentBlock from "./DocumentBlock";
 
 interface Shown {
   references: ReadonlyMap<number, Reference>;

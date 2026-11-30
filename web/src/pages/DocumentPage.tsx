@@ -3,11 +3,11 @@ import { useCallback, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getDocument, sendDocument } from "../api/client";
 import type { Version } from "../api/document.gen";
-import DocumentBlocks, {
-  type DocumentActions,
-} from "../components/document/DocumentBlocks";
 import DocumentComposer from "../components/document/DocumentComposer";
 import DocumentDiff from "../components/document/DocumentDiff";
+import DocumentEditor, {
+  type DocumentComments,
+} from "../components/document/DocumentEditor";
 import DocumentHistory from "../components/document/DocumentHistory";
 import SendBar from "../components/document/SendBar";
 import VersionList from "../components/document/VersionList";
@@ -28,8 +28,8 @@ import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useUrlParams } from "../lib/useUrlParams";
 import { ErrorPanel } from "./NotFound";
 
-/** A document: the blocks of its text, live, with the controls that edit
- * them. Edits of authors, and of reviewers in other tabs, show as they
+/** A document: its text, live, as rich text that reviewers edit in
+ * place. Edits of authors, and of reviewers in other tabs, show as they
  * arrive. Each edit on this page goes to the server at once. Authors
  * learn of the edits when a reviewer sends the document.
  *
@@ -58,7 +58,6 @@ export default function DocumentPage() {
     threadsAt,
     comment,
     reply,
-    hold,
     posted,
     lines,
   } = live;
@@ -91,20 +90,17 @@ export default function DocumentPage() {
         : { text: oldText, threads: threadsAt(shownVersion) },
     [shownVersion, oldText, threadsAt],
   );
-  const shown = old ?? (text === undefined ? null : { text, threads });
+  const shown = useMemo(
+    () => old ?? (text === undefined ? null : { text, threads }),
+    [old, text, threads],
+  );
   const [linked, setLinked] = useState<BlockLink | null>(null);
   const link = useMemo(() => ({ linked, onLink: setLinked }), [linked]);
-  const [editing, setEditing] = useState<{
-    block: number;
-    release: () => void;
-  } | null>(null);
   const showRange = useCallback(
     (next: VersionRange | null) => {
-      editing?.release();
-      setEditing(null);
       updateParams(rangeParams(runs, next));
     },
-    [editing, runs, updateParams],
+    [runs, updateParams],
   );
   const queryClient = useQueryClient();
   const send = useMutation({
@@ -116,23 +112,20 @@ export default function DocumentPage() {
       queryClient.setQueryData(["document", number], sent);
     },
   });
-  const actions: DocumentActions = useMemo(
-    () => ({
-      text:
-        shownVersion === undefined
-          ? {
-              editing: editing?.block ?? null,
-              onEdit: (block) => {
-                editing?.release();
-                setEditing(block === null ? null : { block, release: hold() });
-              },
-              edit,
-            }
-          : undefined,
-      comment: (range, body) => comment(range, body, shownVersion),
-      reply,
-    }),
-    [editing, edit, comment, reply, hold, shownVersion],
+  const comments: DocumentComments | null = useMemo(
+    () =>
+      shown && {
+        threads: shown.threads,
+        comment: (range, body) => comment(range, body, shownVersion),
+        reply,
+      },
+    [shown, comment, reply, shownVersion],
+  );
+  const onEdit = useCallback(
+    (text: string) => {
+      edit(() => text);
+    },
+    [edit],
   );
   const references = useMemo(
     () => referencesByLine(shown?.text ?? ""),
@@ -172,13 +165,13 @@ export default function DocumentPage() {
         <DocumentLinkContext.Provider value={link}>
           {diff ? (
             <DocumentDiff lines={diff} />
-          ) : shown ? (
+          ) : shown && comments ? (
             <>
-              <DocumentBlocks
+              <DocumentEditor
                 text={shown.text}
                 references={references}
-                threads={shown.threads}
-                actions={actions}
+                comments={comments}
+                onEdit={old ? undefined : onEdit}
               />
               {old ? null : <DocumentComposer onAppend={append} />}
             </>

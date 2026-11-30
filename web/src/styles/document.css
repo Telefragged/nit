@@ -1,7 +1,6 @@
 .document-block {
   position: relative;
   margin-bottom: 14px;
-  padding-right: 56px;
 }
 
 .document-block.rendered-markdown {
@@ -40,7 +39,6 @@
 
 .document-threads {
   margin-bottom: 14px;
-  padding-right: 56px;
 }
 
 .document-threads > .thread {
@@ -51,6 +49,10 @@
   max-width: none;
   padding: 0;
   outline: none;
+}
+
+.document-editor .document-block:not(.rendered-markdown) a {
+  text-decoration: none;
 }
 
 .document-editor ul[data-type="taskList"] {
@@ -117,32 +119,13 @@
   }
 }
 
-.block-tools {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: flex;
-  opacity: 0;
-}
-
-.document-block:hover > .block-tools,
-.block-tools:focus-within {
-  opacity: 1;
-}
-
-.document-block > .editor,
 .document-composer > .editor {
   max-width: none;
-  margin: 0;
-}
-
-.document-composer > .editor {
-  margin-bottom: 8px;
+  margin: 0 0 8px;
 }
 
 .document-composer {
   margin-top: 24px;
-  margin-right: 56px;
   padding-top: 12px;
   border-top: 1px solid var(--color-border);
 }

@@ -203,4 +203,18 @@ export const Narration = () => <Page text={RICH} />;
 
 export const Threads = () => <Page text={NARRATION} threads={THREADS} />;
 
-export const File = () => <Page text={`[rotate.rs](${FILE}&line=3-5)`} />;
+export const Change = () => <Page text="[change 11](/changes/11)" />;
+
+export const File = () => <Page text={`[rotate.rs](${FILE})`} />;
+
+export const FileRange = () => <Page text={`[rotate.rs](${FILE}&line=3-5)`} />;
+
+export const Attachment = () => (
+  <Page text="[rotation.md](/changes/11?revision=0&file=%2Fattachments%2Fplan%2Frotation.md)" />
+);
+
+export const Uploads = () => (
+  <Page
+    text={`The log of the change and the plan:\n\n[nit-log.txt](/api/attachments/${HASH}/nit-log.txt)\n\n[plan.md](/api/attachments/${HASH}/plan.md)\n`}
+  />
+);

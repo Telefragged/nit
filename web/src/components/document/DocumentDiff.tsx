@@ -4,7 +4,7 @@ import { type Block, renderDoc } from "../../lib/document";
 import { inlineRow, type RowBlock, wholeRow } from "../../lib/inlineDiff";
 import { referencesByLine } from "../../lib/reference";
 import { sideText } from "../../lib/rendered";
-import { DocumentBlock } from "./DocumentBlocks";
+import DocumentBlock from "./DocumentBlock";
 
 const idDistinctAcrossSides = (side: Side, block: Block) =>
   side === "old" ? -block.lines[0] : block.lines[0];
