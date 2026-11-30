@@ -1,16 +1,14 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import FloatingPanel from "./diff/FloatingPanel";
 
 const GAP_BELOW_TEXT = 6;
 
-/** A `FloatingPanel` below the text that it is on: its top left corner
- * is below the bottom left corner of that text, with a small gap. The
- * text is the elements with the class `comment-range-active` in the
- * parent of the panel. The panel is not shown while the parent has no
- * such element.
- *
- * The parent renders this component before the text. `children` are the
- * editor or the thread, and `onPressOutside` is the one of the panel. */
 export default function FloatingComment({
   onPressOutside,
   children,
@@ -20,6 +18,11 @@ export default function FloatingComment({
 }) {
   const origin = useRef<HTMLDivElement>(null);
   const place = useRef<HTMLDivElement>(null);
+  const [placed, setPlaced] = useState(false);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    origin.current = element;
+    setPlaced(element !== null);
+  }, []);
   useLayoutEffect(() => {
     const from = origin.current?.getBoundingClientRect();
     const texts = [
@@ -36,10 +39,10 @@ export default function FloatingComment({
     place.current.style.left = `${Math.max(0, Math.min(left, rightmost))}px`;
   });
   return (
-    <div className="floating-comment-origin" ref={origin}>
+    <div className="floating-comment-origin" ref={attach}>
       <div className="place-panel" ref={place} hidden>
         <FloatingPanel onPressOutside={onPressOutside}>
-          {children}
+          {placed ? children : null}
         </FloatingPanel>
       </div>
     </div>

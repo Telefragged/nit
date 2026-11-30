@@ -391,8 +391,10 @@ const captures = [
     actions: async (page) => {
       await page.locator(".document-page p code").first().selectText();
       await page.keyboard.press("c");
-      await fillNow(
-        page.locator(".floating-panel textarea"),
+      await untilDom(page, () =>
+        document.activeElement?.matches(".floating-panel textarea"),
+      );
+      await page.keyboard.type(
         "How does the store detect an earlier rotation?",
       );
       await clickNow(
