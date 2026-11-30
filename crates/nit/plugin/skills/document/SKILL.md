@@ -109,6 +109,11 @@ open thread that the watch delivers.
 `nit doc show --since` prints the threads below the diff, with the
 comments of authors too.
 
+To put a question to reviewers, write the text as the final proposal,
+and start a thread with the question on the text that it concerns.
+Put the other options and your recommendation in the comment, not in
+the text.
+
 ```sh
 nit doc show 3 --since -                                  # the whole text as a diff, then every thread
 nit doc comment 3 --thread 41@7 -m "The store does."      # reply
