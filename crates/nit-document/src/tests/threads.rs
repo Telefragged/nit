@@ -212,6 +212,70 @@ fn a_thread_of_an_older_version_is_on_the_text_of_that_version() {
 }
 
 #[test]
+fn threads_since_has_the_comments_and_states_of_writers_after_a_version() {
+    let mut author = written("one two three\n");
+    let answered = author.editor(Writer::Author).comment(0, 3, "one?").unwrap();
+    let resolved = author.editor(Writer::Author).comment(4, 7, "two?").unwrap();
+    let untouched = author
+        .editor(Writer::Author)
+        .comment(8, 13, "three?")
+        .unwrap();
+    let mut reviewer = fork(&author, 2);
+    reviewer
+        .editor(Writer::Reviewer)
+        .reply(answered, "seen before", None)
+        .unwrap();
+    let old = reviewer.version();
+    reviewer
+        .editor(Writer::Reviewer)
+        .reply(answered, "yes", None)
+        .unwrap();
+    reviewer
+        .editor(Writer::Reviewer)
+        .reply(resolved, "", Some(true))
+        .unwrap();
+    let started = reviewer
+        .editor(Writer::Reviewer)
+        .comment(12, 13, "why e?")
+        .unwrap();
+    sync(&reviewer, &mut author);
+    author
+        .editor(Writer::Author)
+        .reply(untouched, "three.", Some(true))
+        .unwrap();
+
+    let since = |writer| -> Vec<_> {
+        author
+            .threads_since(&old, writer)
+            .unwrap()
+            .into_iter()
+            .map(|thread| {
+                let bodies: Vec<String> = thread.comments.into_iter().map(|c| c.body).collect();
+                (thread.id, thread.resolved, bodies)
+            })
+            .collect()
+    };
+    assert_eq!(
+        since(Writer::Reviewer),
+        [
+            (answered, false, vec!["yes".to_string()]),
+            (resolved, true, vec![]),
+            (started, false, vec!["why e?".to_string()]),
+        ]
+    );
+    assert_eq!(
+        since(Writer::Author),
+        [(untouched, true, vec!["three.".to_string()])]
+    );
+    assert_eq!(
+        author.threads_since(&author.version(), Writer::Reviewer),
+        Ok(vec![])
+    );
+    let unknown: crate::Version = "9@9".parse().unwrap();
+    assert!(author.threads_since(&unknown, Writer::Reviewer).is_err());
+}
+
+#[test]
 fn a_thread_on_removed_text_has_an_empty_range() {
     let mut replica = written("one two three\n");
     replica
