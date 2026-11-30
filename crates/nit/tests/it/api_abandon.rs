@@ -2,7 +2,7 @@
 //! explicit reviewer or author judgment that a change is dead, reversible by
 //! reopen.
 
-mod common;
+use crate::common;
 
 use common::{GitRepo, TestServer, change_log, http_post, member_id, msg, push, status_at};
 use serde_json::json;

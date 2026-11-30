@@ -4,7 +4,7 @@
 //! real message diff. `push` mints the revisions, so an amend and a
 //! re-push give revision 1.
 
-mod common;
+use crate::common;
 
 use common::{GitRepo, TestServer, by_path, http_get, lines, msg, push, tip_change};
 use serde_json::{Value, json};

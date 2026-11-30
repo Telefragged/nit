@@ -4,7 +4,7 @@
 //! sets the per-(change, revision) status to the verdict, and applies each
 //! thread's draft resolution in draft order.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

@@ -1,6 +1,6 @@
 //! `WS /api/stream`: projections, entries past the positions, and `left`.
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, first_repo_id, member_id, msg, push, review, tag_change, ws_entry,

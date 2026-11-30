@@ -3,7 +3,7 @@
 //! extending the branch adds a change, an amend opens revision 1, and
 //! every structural fault rejects the whole push with a 400.
 
-mod common;
+use crate::common;
 
 use common::{GitRepo, TestServer, http_get, member_id, msg, push, tip_change};
 

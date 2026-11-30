@@ -12,7 +12,7 @@
 //! `DELETE /api/repos/{id}` (≡ `nit repo remove`) deletes a repo and its
 //! changes (404 unknown).
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, create_repo, http_delete, http_get, http_patch, http_post, http_put,

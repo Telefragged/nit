@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, http_get, member_id, msg, published_reviews, push, review, status_at,

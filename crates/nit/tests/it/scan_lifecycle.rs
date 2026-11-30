@@ -5,7 +5,7 @@
 //! `merged` is written only by the background sweep, so the merged tests drive
 //! one sweep synchronously through `sweep()` and assert.
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, abandon, change_ids, first_repo_id, get_changes, http_get, http_post,

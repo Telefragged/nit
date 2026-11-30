@@ -1,6 +1,6 @@
 //! Uploading attachments and putting them on revisions.
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, a_change, abandon, by_path, change_log, collect, collect_attachments,

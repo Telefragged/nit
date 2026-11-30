@@ -5,7 +5,7 @@
 //! revision. Abandonment is one of the decisions, published by the same
 //! submit; submit is idempotent (a published decision's row is gone).
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};

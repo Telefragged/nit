@@ -1,6 +1,6 @@
 //! The collection of closed changes (`nit::api::collect_changes`).
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, a_change, abandon, collect, http_get, msg, sweep, ws_read, ws_subscribe,

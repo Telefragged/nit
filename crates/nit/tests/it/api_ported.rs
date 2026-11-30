@@ -1,7 +1,7 @@
 //! Ported comments over HTTP: `GET /api/changes/{id}/revisions/{n}/ported`
 //! carries every thread of an earlier revision to `n`, resolved or not.
 
-mod common;
+use crate::common;
 
 use common::*;
 use serde_json::{Value, json};
