@@ -29,6 +29,8 @@ pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), env!("NIT_GIT_SUFFI
 pub mod api;
 pub mod cli;
 pub mod command;
+#[cfg(test)]
+mod contract;
 pub mod db;
 pub(crate) mod exe;
 pub mod gitscan;

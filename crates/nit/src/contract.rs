@@ -1,31 +1,21 @@
-//! Writes nit's public contract into the directory given as the first
-//! argument: `openapi.json`, the document the routes' utoipa annotations
-//! produce, and `cli.json`, the syntax of every `nit` command.
-
 use std::path::PathBuf;
 
-use anyhow::{Result, bail};
 use clap::CommandFactory;
 
-fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().collect();
-    let [_, dir] = args.as_slice() else {
-        bail!("usage: nit-contract <dir>");
-    };
-    let dir = PathBuf::from(dir);
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(
-        dir.join("openapi.json"),
-        nit::api::openapi().to_pretty_json()?,
-    )?;
+#[test]
+#[ignore = "writes the contract into $CONTRACT_OUT for `nix build .#contract`"]
+fn write_contract() {
+    let dir = PathBuf::from(std::env::var_os("CONTRACT_OUT").expect("CONTRACT_OUT is set"));
+    std::fs::create_dir_all(&dir).expect("create the contract directory");
+    let openapi = crate::api::openapi()
+        .to_pretty_json()
+        .expect("the OpenAPI document serializes");
+    std::fs::write(dir.join("openapi.json"), openapi).expect("write openapi.json");
     // Building assigns each positional its index.
-    let mut cli = nit::command::Args::command();
+    let mut cli = crate::command::Args::command();
     cli.build();
-    std::fs::write(
-        dir.join("cli.json"),
-        serde_json::to_string_pretty(&command(&cli))?,
-    )?;
-    Ok(())
+    let cli = serde_json::to_string_pretty(&command(&cli)).expect("the CLI syntax serializes");
+    std::fs::write(dir.join("cli.json"), cli).expect("write cli.json");
 }
 
 /// The syntax a caller of `cmd` relies on: its arguments and subcommands,

@@ -53,16 +53,6 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "nit-contract" = rec {
-      packageId = "nit-contract";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "nit-contract";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "nit-document" = rec {
       packageId = "nit-document";
       build = internal.buildRustCrateWithFeatures {
@@ -5640,42 +5630,6 @@ rec {
           {
             name = "tempfile";
             packageId = "tempfile";
-          }
-        ];
-
-      };
-      "nit-contract" = rec {
-        crateName = "nit-contract";
-        version = "0.4.0";
-        edition = "2024";
-        crateBin = [
-          {
-            name = "nit-contract";
-            path = "src/main.rs";
-            requiredFeatures = [ ];
-          }
-        ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/nit-contract; };
-        dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "clap";
-            packageId = "clap";
-          }
-          {
-            name = "nit";
-            packageId = "nit";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "workspace-hack";
-            packageId = "workspace-hack";
           }
         ];
 
