@@ -448,6 +448,36 @@ impl Document {
         Ok(self.threads_on(&self.at(version)?))
     }
 
+    /// The threads that `writer` changed after `version`, in the order
+    /// of their ranges: each thread to which `writer` added a comment,
+    /// and each thread whose state differs from its state at `version`
+    /// and was last set by `writer`. Each thread contains only the
+    /// comments that `writer` added after `version`.
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownVersion`] if this replica lacks an edit of `version`.
+    pub fn threads_since(
+        &self,
+        version: &Version,
+        writer: Writer,
+    ) -> Result<Vec<DocumentThread>, UnknownVersion> {
+        let then = self.at(version)?;
+        let seen = self.vector(version).ok_or(UnknownVersion)?;
+        let writer_of = self.writers();
+        let by_writer = |peer: &PeerID| writer_of.get(peer) == Some(&writer);
+        let added = |id: ID| by_writer(&id.peer) && !seen.includes_id(id);
+        Ok(self.threads_where(&self.doc, added, |map| {
+            resolved_of(map)
+                != then
+                    .try_get_map(map.id())
+                    .is_some_and(|old| resolved_of(&old))
+                && map
+                    .get_last_editor(RESOLVED)
+                    .is_some_and(|peer| by_writer(&peer))
+        }))
+    }
+
     /// The position of the one occurrence of `of` in the text, counted
     /// in Unicode scalar values.
     ///
@@ -541,7 +571,7 @@ impl Document {
         let writers_of = |from: usize, to: usize| -> BTreeSet<Writer> {
             (from..to)
                 .filter_map(|at| content.get_cursor(at, Side::Middle)?.id)
-                .filter(|id| seen.get(&id.peer).is_none_or(|known| *known <= id.counter))
+                .filter(|id| !seen.includes_id(*id))
                 .filter_map(|id| writers.get(&id.peer).copied())
                 .collect()
         };
@@ -646,6 +676,15 @@ impl Document {
     }
 
     fn threads_on(&self, text: &LoroDoc) -> Vec<DocumentThread> {
+        self.threads_where(text, |_| true, |_| false)
+    }
+
+    fn threads_where(
+        &self,
+        text: &LoroDoc,
+        keeps_comment: impl Fn(ID) -> bool,
+        keeps_without_comments: impl Fn(&LoroMap) -> bool,
+    ) -> Vec<DocumentThread> {
         let writers = self.writers();
         let mut threads: Vec<DocumentThread> = self
             .thread_maps()
@@ -661,9 +700,9 @@ impl Document {
                 let (start, end) = (position(START)?, position(END)?);
                 let list = comments_of(&map)?;
                 let comments: Vec<Comment> = (0..list.len())
-                    .filter_map(|n| self.comment_of(&writers, list.get(n)?))
+                    .filter_map(|n| self.comment_of(&writers, list.get(n)?, &keeps_comment))
                     .collect();
-                if comments.is_empty() {
+                if comments.is_empty() && !keeps_without_comments(&map) {
                     return None;
                 }
                 Some(Thread {
@@ -695,9 +734,10 @@ impl Document {
         &self,
         writers: &HashMap<PeerID, Writer>,
         comment: ValueOrContainer,
+        keeps: impl Fn(ID) -> bool,
     ) -> Option<Comment> {
         let comment = comment.into_container().ok()?.into_map().ok()?;
-        let id = edit_of(&comment.id())?;
+        let id = edit_of(&comment.id()).filter(|id| keeps(*id))?;
         let LoroValue::String(body) = comment.get(BODY)?.into_value().ok()? else {
             return None;
         };
