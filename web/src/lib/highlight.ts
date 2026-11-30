@@ -103,6 +103,36 @@ export function highlight(text: string, language: string | null): string {
   }
 }
 
+/** A run of characters of a highlighted text that has classes. */
+export interface Token {
+  from: number;
+  to: number;
+  className: string;
+}
+
+/** The tokens of `text` in `language`, in order. Characters outside
+ * every token have no class. */
+export function tokens(text: string, language: string | null): Token[] {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = highlight(text, language);
+  const all: Token[] = [];
+  let offset = 0;
+  const visit = (node: Node, className: string) => {
+    for (const child of node.childNodes) {
+      if (child instanceof Element) {
+        visit(child, `${className} ${child.className}`.trim());
+        continue;
+      }
+      const length = child.textContent?.length ?? 0;
+      if (className && length > 0)
+        all.push({ from: offset, to: offset + length, className });
+      offset += length;
+    }
+  };
+  visit(tpl.content, "");
+  return all;
+}
+
 /**
  * Wrap the text range [start, end) of a highlighted line in
  * `<span class="{className}">`. Offsets are into the raw line text;
