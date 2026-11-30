@@ -127,6 +127,54 @@ fn edit_requires_one_occurrence_of_the_old_text() {
 }
 
 #[test]
+fn the_author_comments_and_answers_a_thread() {
+    let (g, server) = server_and_repo();
+    ok(
+        &server,
+        &g,
+        &["new", "--title", "Plan", "-F", "-"],
+        Some("One.\nTwo.\nThree.\n"),
+    );
+    let mut reviewer = replica(&server, 1);
+    let start = reviewer.version();
+    let thread = reviewer
+        .editor(Writer::Reviewer)
+        .comment(5, 9, "Why two?")
+        .unwrap();
+    let (st, res) = post(&server, 1, &reviewer, &start);
+    assert_eq!(st, 200, "{res}");
+
+    let comment = |args: &[&str]| doc(&server, &g, &[&["comment", "1"], args].concat(), None);
+    let id = thread.to_string();
+    let (replied, out, err) = comment(&["--thread", &id, "-m", "It follows one.", "--resolve"]);
+    assert!(replied, "{err}");
+    assert_eq!(
+        out,
+        format!("replied on thread {id} (document 1)  resolved\n")
+    );
+    let (started, out, err) = comment(&["--on", "Three.", "-m", "Is three\nneeded?"]);
+    let second = out
+        .strip_prefix("opened thread ")
+        .and_then(|rest| rest.strip_suffix(" on document 1  line 2  open\n"))
+        .unwrap_or_else(|| panic!("{out}{err}"));
+    assert!(started, "{err}");
+    assert_eq!(
+        ok(&server, &g, &["threads", "1"], None),
+        format!(
+            "thread {id}  line 1  resolved\n> Two.\nreviewer: Why two?\nauthor: It follows one.\n\
+             thread {second}  line 2  open\n> Three.\nauthor: Is three\n  needed?\n"
+        )
+    );
+
+    let (started, _, err) = comment(&["--on", ".", "-m", "x"]);
+    assert!(!started && err.contains("occurs 3 times"), "{err}");
+    let (replied, _, err) = comment(&["--thread", &id]);
+    assert!(!replied && err.contains("the comment is empty"), "{err}");
+    let (replied, _, err) = comment(&["--thread", "9@9", "-m", "x"]);
+    assert!(!replied && err.contains("no such thread"), "{err}");
+}
+
+#[test]
 fn show_since_prints_the_hunks_with_their_writers() {
     let (g, server) = server_and_repo();
     ok(

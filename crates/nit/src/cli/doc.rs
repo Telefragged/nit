@@ -4,10 +4,11 @@ use anyhow::{Context, Result};
 use nit_document::wire::{
     CreateDocument, DocumentList, DocumentNumber, DocumentQuery, DocumentSummary,
 };
-use nit_document::{Document, Edit, Version, Writer};
+use nit_document::{Document, DocumentThread, Edit, ThreadId, Version, Writer};
 
 use super::client::{Client, ServerOpt, server_url};
-use super::comment::read_body;
+use super::comment::{CommentBody, read_body};
+use super::format::{print_opened, print_replied, thread_state};
 use super::git::discover_repo;
 use super::tags::{observed_tags, selection_tag};
 
@@ -62,6 +63,22 @@ enum DocCmd {
         #[arg(short = 'F', long = "file")]
         file: String,
     },
+    /// Print the threads of a document: the id, the state and the 0-based first line of each,
+    /// the text that it is on, and its comments
+    Threads { document: DocumentNumber },
+    /// Comment on a document: start a thread (--on) or reply to one (--thread)
+    #[command(group = clap::ArgGroup::new("target").required(true))]
+    Comment {
+        document: DocumentNumber,
+        /// New thread: the text to comment on, which the document contains exactly once
+        #[arg(long, group = "target")]
+        on: Option<String>,
+        /// Reply to a thread, by its id
+        #[arg(long, group = "target")]
+        thread: Option<ThreadId>,
+        #[command(flatten)]
+        comment: CommentBody,
+    },
 }
 
 /// Runs a `nit doc` subcommand.
@@ -90,6 +107,7 @@ pub fn doc(args: DocArgs) -> Result<()> {
             edit(&client, document, |replica| {
                 Ok(replica.editor(Writer::Author).replace(&old, &new)?)
             })
+            .map(drop)
         }
         DocCmd::Append { document, file } => {
             let text = read_text(&file)?;
@@ -97,6 +115,51 @@ pub fn doc(args: DocArgs) -> Result<()> {
                 replica.editor(Writer::Author).append(&text);
                 Ok(())
             })
+            .map(drop)
+        }
+        DocCmd::Threads { document } => {
+            let replica = load(&client, document)?;
+            print!("{}", render_threads(&replica.text(), &replica.threads()));
+            Ok(())
+        }
+        DocCmd::Comment {
+            document,
+            on,
+            thread,
+            comment,
+        } => {
+            let (body, resolved) = (comment.body()?, comment.resolved());
+            let replied = thread.is_some();
+            let (replica, thread) = edit(&client, document, |replica| {
+                let start = on
+                    .as_deref()
+                    .map(|on| replica.position_of(on))
+                    .transpose()?;
+                let mut editor = replica.editor(Writer::Author);
+                Ok(match (thread, on, start) {
+                    (Some(thread), _, _) => {
+                        editor.reply(thread, &body, resolved)?;
+                        thread
+                    }
+                    (None, Some(on), Some(start)) => {
+                        let thread = editor.comment(start, start + on.chars().count(), &body)?;
+                        if resolved.is_some() {
+                            editor.reply(thread, "", resolved)?;
+                        }
+                        thread
+                    }
+                    _ => unreachable!("clap requires --on or --thread"),
+                })
+            })?;
+            if let Some(thread) = replica.threads().iter().find(|t| t.id == thread) {
+                let on = format!("document {document}");
+                if replied {
+                    print_replied(thread, &on);
+                } else {
+                    print_opened(thread, &on, &place(&replica.text(), thread));
+                }
+            }
+            Ok(())
         }
     }
 }
@@ -157,15 +220,16 @@ pub(crate) fn load(client: &Client, number: DocumentNumber) -> Result<Document> 
     Ok(Document::load(&snapshot)?)
 }
 
-fn edit(
+fn edit<T>(
     client: &Client,
     number: DocumentNumber,
-    edit: impl FnOnce(&mut Document) -> Result<()>,
-) -> Result<()> {
+    edit: impl FnOnce(&mut Document) -> Result<T>,
+) -> Result<(Document, T)> {
     let mut replica = load(client, number)?;
     let before = replica.version();
-    edit(&mut replica)?;
-    post(client, number, &replica, &before)
+    let result = edit(&mut replica)?;
+    post(client, number, &replica, &before)?;
+    Ok((replica, result))
 }
 
 fn post(
@@ -187,6 +251,41 @@ pub(super) fn read_text(file: &str) -> Result<String> {
     } else {
         std::fs::read_to_string(file).with_context(|| format!("reading the text from {file}"))
     }
+}
+
+fn place(text: &str, thread: &DocumentThread) -> String {
+    let line = text
+        .chars()
+        .take(thread.anchor.start)
+        .filter(|c| *c == '\n')
+        .count();
+    format!("line {line}")
+}
+
+pub(crate) fn render_threads(text: &str, threads: &[DocumentThread]) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    for thread in threads {
+        writeln!(
+            out,
+            "thread {}  {}  {}",
+            thread.id,
+            place(text, thread),
+            thread_state(thread.resolved)
+        )
+        .expect("a string accepts text");
+        let on: String = chars[thread.anchor.start..thread.anchor.end]
+            .iter()
+            .collect();
+        for line in on.lines() {
+            writeln!(out, "> {line}").expect("a string accepts text");
+        }
+        for comment in &thread.comments {
+            let body = comment.body.trim_end().replace('\n', "\n  ");
+            writeln!(out, "{}: {body}", comment.writer.as_str()).expect("a string accepts text");
+        }
+    }
+    out
 }
 
 pub(crate) fn render_edits(edits: &[Edit]) -> String {
