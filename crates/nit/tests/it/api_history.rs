@@ -3,7 +3,7 @@
 //! whose trailer names a known change carries it, any other trailer nulls
 //! both (the coupled-null contract).
 
-mod common;
+use crate::common;
 
 use common::{GitRepo, TestServer, first_repo_id, http_get, msg, push};
 use nit::api::MERGED_WINDOW;

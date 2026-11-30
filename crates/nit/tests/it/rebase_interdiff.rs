@@ -10,7 +10,7 @@
 //! too. It pushes a stack and amends an earlier change, so a later one is
 //! rewritten by rebase only.
 
-mod common;
+use crate::common;
 
 use common::*;
 use git2::Oid;

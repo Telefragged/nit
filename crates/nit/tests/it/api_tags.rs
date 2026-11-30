@@ -2,7 +2,7 @@
 //! one inherits, the `?tag=` filter on the bulk change read, and the tags
 //! a repo uses (`GET /api/tags`).
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, a_change, abandon, change_ids, change_log, change_tags, first_repo_id,

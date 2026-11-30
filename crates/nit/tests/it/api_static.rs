@@ -2,7 +2,7 @@
 //! for client-side routes, API-only without a web UI. Client routes
 //! are id addressed (`/repos/{id}`, `/changes/{id}`).
 
-mod common;
+use crate::common;
 
 use common::*;
 use include_dir::{Dir, DirEntry, File};

@@ -3,7 +3,7 @@
 //! every change**. The filter queries a denormalized column that nothing
 //! rebuilds at startup, so these cases cover a restart.
 
-mod common;
+use crate::common;
 
 use common::{
     GitRepo, TestServer, change_by_id, change_ids, first_repo_id, get_changes, msg, push, review,

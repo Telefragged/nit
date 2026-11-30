@@ -3,7 +3,7 @@
 //! Each test binds a stand-in for the inbox socket the harness exports,
 //! and reads what the watch posts to it.
 
-mod common;
+use crate::common;
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;

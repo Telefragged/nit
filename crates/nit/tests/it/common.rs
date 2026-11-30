@@ -1,14 +1,3 @@
-//! Shared integration-test harness: a tiny real git repo (built with git2, no
-//! worktree needed) and a real `nit::api` server on port 0, with blocking HTTP
-//! helpers. Tests drive `POST /api/push` and read the change endpoints.
-//!
-//! Each integration-test binary compiles its own copy, so helpers unused by one
-//! binary are fine.
-#![expect(
-    dead_code,
-    reason = "each test binary compiles its own copy and uses a subset"
-)]
-
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use git2::{Oid, Repository, RepositoryInitOptions, Signature, Time};

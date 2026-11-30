@@ -1,6 +1,6 @@
 //! The log of a change over real HTTP: `GET /api/changes/{id}/log`.
 
-mod common;
+use crate::common;
 
 use common::{GitRepo, TestServer, http_get, http_post, member_id, msg, push};
 use serde_json::{Value, json};

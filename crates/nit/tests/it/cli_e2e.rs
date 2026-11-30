@@ -8,7 +8,7 @@
 //! reads the changes that carry the checkout's branch tag, and `nit log`
 //! reads a change by its number.
 
-mod common;
+use crate::common;
 
 use std::io::Write;
 use std::process::Command;
