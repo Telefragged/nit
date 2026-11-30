@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDocumentSnapshot, postDocumentUpdate } from "../api/client";
-import type { Run, Version } from "../api/document.gen";
-import type { Line } from "../api/types";
+import type { Run, ThreadId, Version } from "../api/document.gen";
+import type { CommentRange, Line, Thread } from "../api/types";
+import type { LineOrRange } from "./comments";
 import { followDocument } from "../api/documentStream";
 import { errorMessage } from "./utils";
 import { DocumentReplica } from "./wasm";
@@ -13,6 +14,10 @@ interface Live {
   held: Uint8Array[] | null;
 }
 
+/** A thread of a document, as the replica returns it: its anchor is the
+ * range of its text in the source, or its line when the text is gone. */
+export type DocumentThread = Thread<ThreadId, LineOrRange>;
+
 /** The reviewer's replica of a document, with what it shows. */
 export interface LiveDocument {
   /** The Markdown text of the replica, absent until the snapshot loads. */
@@ -20,6 +25,8 @@ export interface LiveDocument {
   version: Version | undefined;
   /** The versions of the document, the oldest first. */
   runs: readonly Run[];
+  /** The threads of the document, in the order of their ranges. */
+  threads: readonly DocumentThread[];
   /** The failure of the load, or null. */
   error: unknown;
   /** Why the last edit did not reach the server, or null. */
@@ -30,6 +37,19 @@ export interface LiveDocument {
   /** Adds `markdown` at the end of the text as a block of its own, and
    * posts the edit. */
   append: (markdown: string) => void;
+  /** The threads on the text at a version of the replica. */
+  threadsAt: (version: Version) => readonly DocumentThread[];
+  /** Starts a thread with the comment `body` on a range of the source
+   * of the text, or of the text at `version`, and posts the edit.
+   * Returns the id of the thread. */
+  comment: (
+    range: CommentRange,
+    body: string,
+    version?: Version,
+  ) => ThreadId | undefined;
+  /** Adds the comment `body` to a thread, marks it as resolved or as
+   * open again, or both, and posts the edit. */
+  reply: (thread: ThreadId, body: string, resolved?: boolean) => void;
   /** Stops the merge of incoming updates, so the text of the replica
    * stays the text that an open editor started from. Returns the function
    * that merges the updates that arrived since. */
@@ -42,6 +62,7 @@ export interface LiveDocument {
 }
 
 const NO_RUNS: readonly Run[] = [];
+const NO_THREADS: readonly DocumentThread[] = [];
 
 /** The reviewer's replica of document `number`, live.
  *
@@ -54,6 +75,7 @@ export function useDocument(number: number): LiveDocument {
     text: string;
     version: Version;
     runs: Run[];
+    threads: DocumentThread[];
   }>();
   const [failed, setFailed] = useState<{ number: number; error: unknown }>();
   const [failure, setFailure] = useState<string | null>(null);
@@ -65,6 +87,7 @@ export function useDocument(number: number): LiveDocument {
         text: replica.text(),
         version: replica.version(),
         runs: replica.runs() as Run[],
+        threads: replica.threads() as DocumentThread[],
       });
     },
     [number],
@@ -155,6 +178,35 @@ export function useDocument(number: number): LiveDocument {
     [write],
   );
 
+  const comment = useCallback(
+    (range: CommentRange, body: string, version?: Version) => {
+      let thread: ThreadId | undefined;
+      write((replica) => {
+        thread = replica.comment(range, body, version);
+      });
+      return thread;
+    },
+    [write],
+  );
+  const reply = useCallback(
+    (thread: ThreadId, body: string, resolved?: boolean) => {
+      write((replica) => {
+        replica.reply(thread, body, resolved);
+      });
+    },
+    [write],
+  );
+
+  const loaded = shown?.number === number ? shown.version : undefined;
+  const threadsAt = useCallback(
+    (version: Version) =>
+      loaded === undefined
+        ? NO_THREADS
+        : ((live.current?.replica.threads(version) as
+            DocumentThread[] | undefined) ?? NO_THREADS),
+    [loaded],
+  );
+
   const hold = useCallback(() => {
     const doc = live.current;
     if (!doc) return () => undefined;
@@ -183,10 +235,14 @@ export function useDocument(number: number): LiveDocument {
     text: current?.text,
     version: current?.version,
     runs: current?.runs ?? NO_RUNS,
+    threads: current?.threads ?? NO_THREADS,
     error: failed?.number === number ? failed.error : null,
     failure,
     edit,
     append,
+    threadsAt,
+    comment,
+    reply,
     hold,
     posted,
     lines,

@@ -188,6 +188,36 @@ describe("markedElement", () => {
     );
   });
 
+  it("gives each run of text the classes of the marks that cover it", () => {
+    const [p] = parseBlocks("one two three");
+    if (!p) throw new Error("no block");
+    const range = (start_char: number, end_char: number) => ({
+      start_line: 1,
+      start_char,
+      end_line: 1,
+      end_char,
+    });
+    const spans = (node: RootContent): unknown[] =>
+      node.type !== "element"
+        ? []
+        : node.tagName === "span"
+          ? [
+              [
+                node.properties.className,
+                node.properties.dataThreadMark,
+                node.children.map(marks).join(""),
+              ],
+            ]
+          : node.children.flatMap(spans);
+    const { node } = markedElement(p, undefined, range(4, 7), [
+      { range: range(0, 7), thread: "1@2" },
+    ]);
+    expect(spans(node)).toEqual([
+      [["thread-mark"], "1@2", "one "],
+      [["comment-range", "comment-range-active", "thread-mark"], "1@2", "two"],
+    ]);
+  });
+
   it("marks the characters of a code line", () => {
     const [fence] = parseBlocks("- x\n\n  ```\n  let a;\n  ```");
     if (!fence) throw new Error("no block");

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import type { DocumentThread } from "../../lib/useDocument";
 import { MemoryRouter } from "react-router-dom";
 import {
   add,
@@ -134,12 +135,44 @@ const NARRATION =
 
 const FILE = "/changes/11?revision=0&file=src%2Fauth%2Frotate.rs";
 
+const THREADS: DocumentThread[] = [
+  {
+    id: "40@2",
+    anchor: {
+      range: { start_line: 3, start_char: 9, end_line: 3, end_char: 37 },
+    },
+    resolved: false,
+    comments: [
+      {
+        writer: "reviewer",
+        created_at: ago(30),
+        body: "Which caller revokes the family: the store or the handler?",
+      },
+      {
+        writer: "author",
+        created_at: ago(12),
+        body: "The store, in `rotate`.",
+      },
+    ],
+  },
+  {
+    id: "52@2",
+    anchor: { line: 5 },
+    resolved: false,
+    comments: [
+      { writer: "reviewer", created_at: ago(25), body: "Add the status code." },
+    ],
+  },
+];
+
 function Page({
   text,
   editing = null,
+  threads = [],
 }: {
   text: string;
   editing?: number | null;
+  threads?: DocumentThread[];
 }): ReactNode {
   return (
     <MemoryRouter>
@@ -148,12 +181,15 @@ function Page({
           <DocumentBlocks
             text={text}
             references={referencesByLine(text)}
+            threads={threads}
             actions={{
               text: {
                 editing,
                 onEdit: () => undefined,
                 edit: () => undefined,
               },
+              comment: () => undefined,
+              reply: () => undefined,
             }}
           />
         </div>
@@ -163,6 +199,8 @@ function Page({
 }
 
 export const Narration = () => <Page text={NARRATION} />;
+
+export const Threads = () => <Page text={NARRATION} threads={THREADS} />;
 
 export const Editor = () => <Page text={NARRATION} editing={3} />;
 

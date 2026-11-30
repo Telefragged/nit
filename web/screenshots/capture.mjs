@@ -385,6 +385,26 @@ const captures = [
     },
   },
   {
+    name: "document-thread",
+    path: "/documents/1",
+    fullPage: false,
+    actions: async (page) => {
+      await page.locator(".document-page p code").first().selectText();
+      await page.keyboard.press("c");
+      await fillNow(
+        page.locator(".floating-panel textarea"),
+        "How does the store detect an earlier rotation?",
+      );
+      await clickNow(
+        page.getByRole("button", { name: "Comment", exact: true }),
+      );
+      await untilDom(
+        page,
+        () => document.querySelector(".floating-panel .thread") !== null,
+      );
+    },
+  },
+  {
     name: "document-edited",
     path: "/documents/1",
     actions: async (page) => {
