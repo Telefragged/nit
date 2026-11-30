@@ -191,7 +191,7 @@ function Decorations({
  * whose source differs change, so the caret stays in its block.
  *
  * The text of each open thread of `comments` has an underline. A press
- * in that text opens the thread: the text is marked, and the thread
+ * in that text, or the caret in it, opens the thread: the text is marked, and the thread
  * floats below it with an editor for a reply. Ctrl+Alt+M opens an editor
  * for a comment on the selected text in the same place, and the thread
  * that the comment starts stays open. In a text without `onEdit`, the
@@ -375,6 +375,23 @@ export default function DocumentEditor({
     }
     return { marks, withoutText };
   }, [threads]);
+  useEffect(() => {
+    const onSelection = () => {
+      const { empty, head } = editor.state.selection;
+      if (!empty) return;
+      const at = marks.find(({ range }) =>
+        rangeSpans(editor.state.doc, range).some(
+          ({ from, to }) => from <= head && head <= to,
+        ),
+      )?.thread;
+      if (at === undefined ? open !== null : at !== openThread)
+        show(at === undefined ? null : { thread: at });
+    };
+    editor.on("selectionUpdate", onSelection);
+    return () => {
+      editor.off("selectionUpdate", onSelection);
+    };
+  }, [editor, marks, open, openThread, show]);
   const below = useMemo(() => {
     const below = new Map<number, HTMLElement>();
     for (const line of withoutText.keys()) {
