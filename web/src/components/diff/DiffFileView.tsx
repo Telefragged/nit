@@ -27,7 +27,6 @@ import {
   isLineOrRange,
   markCounts,
   placementLine,
-  renderedLabel,
   renderedPlacement,
   type RenderedAnchor,
   sameRendered,
@@ -650,10 +649,11 @@ export default function DiffFileView({
     return items;
   }
 
-  const draftEditor = (target: DraftTarget) => (
+  const draftEditor = (target: DraftTarget, cancelButton = true) => (
     <CommentEditor
       initialResolved={false}
       needsBody
+      cancelButton={cancelButton}
       saving={create.isPending}
       onSave={(body, resolved) => {
         create.mutate({ target, body, resolved });
@@ -966,17 +966,19 @@ export default function DiffFileView({
     return at && "element" in at ? at.element : null;
   })();
 
-  const panel = (at: RenderedAnchor) => (
+  const panel = (
     <FloatingPanel
-      label={renderedLabel(at)}
-      onClose={() => {
+      onPressOutside={(press) => {
         if (editingAt && !ctx.setEditingTarget(null)) return;
-        linkWholeFile();
+        const inView = press
+          .composedPath()
+          .some((el) => el instanceof Element && el.matches(".image-stage"));
+        if (!inView) linkWholeFile();
       }}
     >
       {panelThreads.map(({ thread }) => hoverable(thread, side))}
       {ctx.editingTarget && editingAt ? (
-        <div className="meta-item">{draftEditor(ctx.editingTarget)}</div>
+        <div className="meta-item">{draftEditor(ctx.editingTarget, false)}</div>
       ) : null}
     </FloatingPanel>
   );
@@ -1133,7 +1135,7 @@ export default function DiffFileView({
                 ctx.setEditingTarget({ file: file.path, side, at })
               }
               reveal={frameReveal}
-              panel={panelAt && { at: panelAt, content: panel(panelAt) }}
+              panel={panelAt && { at: panelAt, content: panel }}
             />
           ) : file.binary ? (
             <div className="diff-note">Binary file — contents not shown</div>

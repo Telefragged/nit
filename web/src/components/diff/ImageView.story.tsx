@@ -86,10 +86,7 @@ export function Panel() {
               panel={{
                 at: button.at,
                 content: (
-                  <FloatingPanel
-                    label="region 230,180 112x42"
-                    onClose={() => undefined}
-                  >
+                  <FloatingPanel onPressOutside={() => undefined}>
                     <CommentThread
                       thread={uiThread({
                         id: 3,

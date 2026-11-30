@@ -1,21 +1,28 @@
-import type { ReactNode } from "react";
-import { CloseButton } from "../ui/button";
+import { type ReactNode, useEffect, useRef } from "react";
 
+/** The panel that floats below the place that its threads and its editor
+ * are on. `onPressOutside` receives each press outside the panel: that
+ * press is how the panel closes. */
 export default function FloatingPanel({
-  label,
-  onClose,
+  onPressOutside,
   children,
 }: {
-  label: string;
-  onClose: () => void;
+  onPressOutside: (press: MouseEvent) => void;
   children: ReactNode;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const onClick = (press: MouseEvent) => {
+      if (panel.current && !press.composedPath().includes(panel.current))
+        onPressOutside(press);
+    };
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("click", onClick);
+    };
+  }, [onPressOutside]);
   return (
-    <aside className="floating-panel" aria-label={label}>
-      <div className="floating-head">
-        <span className="floating-label mono">{label}</span>
-        <CloseButton onClick={onClose} />
-      </div>
+    <aside className="floating-panel" ref={panel}>
       {children}
     </aside>
   );
