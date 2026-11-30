@@ -14,12 +14,16 @@ import UploadReference from "./UploadReference";
 /** What the blocks of a page share: the open editor, and the edits of the
  * reviewer. A block is identified by its first line in the text. */
 export interface DocumentActions {
-  /** The block whose editor is open, or null. */
-  editing: number | null;
-  /** Opens the editor of a block. Null closes the open editor. */
-  onEdit: (block: number | null) => void;
-  /** Changes the text of the document to `change` of it. */
-  edit: (change: (text: string) => string) => void;
+  /** The edits of the text. Absent for a text that cannot change, such
+   * as the text at an older version: the blocks then have no controls. */
+  text?: {
+    /** The block whose editor is open, or null. */
+    editing: number | null;
+    /** Opens the editor of a block. Null closes the open editor. */
+    onEdit: (block: number | null) => void;
+    /** Changes the text of the document to `change` of it. */
+    edit: (change: (text: string) => string) => void;
+  };
 }
 
 function ReferenceView({
@@ -135,6 +139,7 @@ export default function DocumentBlocks({
   references: ReadonlyMap<number, Reference>;
   actions: DocumentActions;
 }) {
+  const edits = actions.text;
   const blocks = useMemo(() => {
     const lines = text.split("\n");
     const seen = new Map<string, number>();
@@ -147,18 +152,19 @@ export default function DocumentBlocks({
   }, [text]);
   return blocks.map(({ block, source, key }) => {
     const id = block.lines[0];
-    const tools = block.fromSource ? (
-      <BlockTools
-        disabled={actions.editing !== null}
-        onEdit={() => {
-          actions.onEdit(id);
-        }}
-        onDelete={() => {
-          actions.edit((text) => withoutBlock(text, block.lines));
-        }}
-      />
-    ) : null;
-    if (actions.editing !== id)
+    const tools =
+      block.fromSource && edits ? (
+        <BlockTools
+          disabled={edits.editing !== null}
+          onEdit={() => {
+            edits.onEdit(id);
+          }}
+          onDelete={() => {
+            edits.edit((text) => withoutBlock(text, block.lines));
+          }}
+        />
+      ) : null;
+    if (edits?.editing !== id)
       return (
         <DocumentBlock key={key} block={block} references={references} id={id}>
           {tools}
@@ -173,11 +179,11 @@ export default function DocumentBlocks({
           saveLabel="Save"
           what="text"
           onSave={(source) => {
-            actions.edit((text) => withBlock(text, block.lines, source));
-            actions.onEdit(null);
+            edits.edit((text) => withBlock(text, block.lines, source));
+            edits.onEdit(null);
           }}
           onCancel={() => {
-            actions.onEdit(null);
+            edits.onEdit(null);
           }}
         />
       </div>

@@ -149,9 +149,11 @@ function Page({
             text={text}
             references={referencesByLine(text)}
             actions={{
-              editing,
-              onEdit: () => undefined,
-              edit: () => undefined,
+              text: {
+                editing,
+                onEdit: () => undefined,
+                edit: () => undefined,
+              },
             }}
           />
         </div>
