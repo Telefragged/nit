@@ -18,10 +18,7 @@ export function Thread() {
       <QueryClientProvider client={queryClient}>
         <ReviewContext.Provider value={ctx}>
           <div style={{ width: 440 }}>
-            <FloatingPanel
-              label="region 230,180 112x42"
-              onClose={() => undefined}
-            >
+            <FloatingPanel onPressOutside={() => undefined}>
               <div className="meta-item">
                 <CommentThread
                   thread={uiThread({

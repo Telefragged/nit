@@ -708,7 +708,6 @@ describe("a rendered image", () => {
     load(container);
     expect(container.querySelector(".outline-linked")).not.toBeNull();
     const panel = container.querySelector(".floating-panel");
-    expect(panel?.textContent).toContain("region 10,20 40x30");
     expect(panel?.querySelector('[data-thread="1"]')).not.toBeNull();
   });
 
