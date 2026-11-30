@@ -47,14 +47,10 @@
   margin: 0 0 8px;
 }
 
-.thread-mark {
-  border-bottom: 2px solid var(--color-mark);
-}
-
+.thread-mark,
 .document-page .comment-range-active {
-  border-bottom: none;
-  background: var(--color-mark);
-  color: var(--color-mark-foreground);
+  border-bottom: 2px solid var(--color-mark-strong);
+  background-clip: padding-box;
 }
 
 .floating-comment-origin {
