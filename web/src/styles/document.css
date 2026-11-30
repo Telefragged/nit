@@ -147,29 +147,6 @@
   }
 }
 
-.document-composer > .editor {
-  max-width: none;
-  margin: 0 0 8px;
-}
-
-.document-composer {
-  margin-top: 24px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
-}
-
-.composer-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.composer-note {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--color-muted-foreground);
-}
-
 .reference-diff {
   --doc-tint: initial;
 

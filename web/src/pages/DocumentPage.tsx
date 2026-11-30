@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getDocument, sendDocument } from "../api/client";
+import { getDocument, sendDocument, uploadAttachment } from "../api/client";
 import type { Version } from "../api/document.gen";
-import DocumentComposer from "../components/document/DocumentComposer";
 import DocumentDiff from "../components/document/DocumentDiff";
 import DocumentEditor, {
   type DocumentComments,
@@ -20,8 +19,8 @@ import {
   type VersionRange,
   versionRange,
 } from "../lib/documentVersions";
-import { referencesByLine } from "../lib/reference";
-import { sideText } from "../lib/rendered";
+import { referencesByLine, uploadMarkdown } from "../lib/reference";
+import { pathKind, sideText } from "../lib/rendered";
 import { useLiveChanges } from "../lib/useChangeStream";
 import { useDocument } from "../lib/useDocument";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -54,7 +53,6 @@ export default function DocumentPage() {
     threads,
     error,
     edit,
-    append,
     threadsAt,
     comment,
     reply,
@@ -127,6 +125,12 @@ export default function DocumentPage() {
     },
     [edit],
   );
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const { hash } = await uploadAttachment(file);
+      return uploadMarkdown(hash, file.name, pathKind(file.name) === "image");
+    },
+  });
   const references = useMemo(
     () => referencesByLine(shown?.text ?? ""),
     [shown?.text],
@@ -172,8 +176,8 @@ export default function DocumentPage() {
                 references={references}
                 comments={comments}
                 onEdit={old ? undefined : onEdit}
+                onUpload={old ? undefined : upload.mutateAsync}
               />
-              {old ? null : <DocumentComposer onAppend={append} />}
             </>
           ) : (
             <div className="skeleton" style={{ height: 260 }} />
@@ -184,7 +188,7 @@ export default function DocumentPage() {
         <SendBar
           sent={summary.sent === version}
           sending={send.isPending}
-          failure={send.error?.message ?? live.failure}
+          failure={send.error?.message ?? upload.error?.message ?? live.failure}
           onSend={() => {
             send.mutate(version);
           }}
