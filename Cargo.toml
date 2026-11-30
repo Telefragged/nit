@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "crates/nit",
-  "crates/nit-contract",
   "crates/nit-document",
   "crates/nit-types",
   "crates/nit-wasm",

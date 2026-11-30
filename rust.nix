@@ -247,11 +247,8 @@ rec {
   wireTypes = wireTypesOf "nit-types";
   documentTypes = wireTypesOf "nit-document";
 
-  # The public contract: the OpenAPI document the routes' utoipa
-  # annotations produce and the CLI's clap syntax, written by
-  # `nit-contract` into one directory.
   contract = runCommand "nit-contract" { } ''
-    ${cargoNix.workspaceMembers."nit-contract".build}/bin/nit-contract $out
+    CONTRACT_OUT=$out ${testBuild "nit" [ "default" ]}/tests/nit-* --exact contract::write_contract --ignored
   '';
 
   # The shared change fold compiled to WebAssembly: the crate2nix build of
