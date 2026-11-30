@@ -75,9 +75,8 @@
   margin-bottom: 4px;
 }
 
-.document-editor .ProseMirror-selectednode {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 2px;
+.document-editor [data-node-view-wrapper] {
+  outline: none;
 }
 
 .thread-mark,

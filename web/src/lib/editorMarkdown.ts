@@ -34,6 +34,8 @@ export const SourceBlock = TiptapNode.create({
   name: "sourceBlock",
   group: "block",
   atom: true,
+  selectable: false,
+  draggable: false,
   addAttributes: () => ({ source: { default: "" } }),
   parseHTML: () => [{ tag: "div[data-source-block]" }],
   renderHTML: () => ["div", { "data-source-block": "" }],
