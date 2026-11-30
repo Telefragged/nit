@@ -105,6 +105,8 @@
 }
 
 .reference-diff {
+  --doc-tint: initial;
+
   border: 1px solid var(--color-border);
 }
 
