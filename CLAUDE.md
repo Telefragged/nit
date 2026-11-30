@@ -96,7 +96,6 @@ trailer carries identity across rewrites.
   - `web.md` — the screenshot harness and the component gallery
   - `design.md` — the color, theme and type rules of the web UI
   - `generated.md` — the generated files, and when to regenerate them
-  - `documents.md` — how documents are stored, merged and tested
   - `releases.md` — the public contract, the release check, and releases
   - `design-review-guide.md` — design anti-patterns to catch when reviewing
     code, with bad-vs-good examples — read before a design review
