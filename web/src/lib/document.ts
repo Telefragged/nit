@@ -261,8 +261,11 @@ export function parseBlocks(text: string): Block[] {
 }
 
 /** Whether lines `start` through `end` lie outside `block`'s lines. */
-const outside = ({ lines: [first, last] }: Block, start: number, end: number) =>
-  end < first || start > last;
+export const outside = (
+  { lines: [first, last] }: Block,
+  start: number,
+  end: number,
+) => end < first || start > last;
 
 /** The part of `block` to show as linked for the linked `span`: the part
  * with exactly its lines and characters, or else the block itself.
@@ -332,11 +335,6 @@ const withClasses = (el: Element, classes: readonly string[]): Element =>
         },
       };
 
-const withCodeMark = (el: Element, [from, to]: [number, number]): Element => ({
-  ...el,
-  properties: { ...el.properties, dataMark: `${from}-${to}` },
-});
-
 const span = (className: string[], children: ElementContent[]): Element => ({
   type: "element",
   tagName: "span",
@@ -344,44 +342,83 @@ const span = (className: string[], children: ElementContent[]): Element => ({
   children,
 });
 
-function withTextMark(
-  el: Element,
-  text: Text,
-  [from, to]: [number, number],
-): Element {
-  const piece = (value: string): ElementContent[] =>
-    value ? [{ type: "text", value }] : [];
-  return {
-    ...el,
-    children: [
-      ...piece(text.value.slice(0, from)),
-      span(MARK_CLASSES, [{ type: "text", value: text.value.slice(from, to) }]),
-      ...piece(text.value.slice(to)),
-    ],
-  };
+/** The range of the source that the text of a thread is, to mark in the
+ * rendered text of a block. A mark without a thread is the hovered
+ * range. */
+export interface RangeMark {
+  range: CommentRange;
+  thread?: string;
+}
+
+const markClasses = (mark: RangeMark) =>
+  mark.thread === undefined ? MARK_CLASSES : ["thread-mark"];
+
+interface Slice {
+  slice: [number, number];
+  mark: RangeMark;
+}
+
+const withCodeMark = (el: Element, { slice, mark }: Slice): Element => ({
+  ...el,
+  properties: {
+    ...el.properties,
+    dataMark: `${slice[0]}-${slice[1]}`,
+    dataMarkClass: markClasses(mark).join(" "),
+    dataThreadMark: mark.thread,
+  },
+});
+
+function withTextMarks(el: Element, text: Text, slices: Slice[]): Element {
+  const { value } = text;
+  const edges = [
+    ...new Set([0, value.length, ...slices.flatMap(({ slice }) => slice)]),
+  ].sort((a, b) => a - b);
+  const children = edges.flatMap((from, i): ElementContent[] => {
+    const to = edges[i + 1] ?? from;
+    if (to === from) return [];
+    const piece: Text = { type: "text", value: value.slice(from, to) };
+    const covering = slices
+      .filter(({ slice: [start, end] }) => start <= from && to <= end)
+      .map(({ mark }) => mark);
+    if (covering.length === 0) return [piece];
+    const marked = span([...new Set(covering.flatMap(markClasses))], [piece]);
+    marked.properties.dataThreadMark = covering.find(
+      (mark) => mark.thread,
+    )?.thread;
+    return [marked];
+  });
+  return { ...el, children };
 }
 
 /** The element of `block` to render, and the part to show as hovered.
  * The element of `linked` has the class `linked`. When `marked` is a
  * range, the text of the block in the range is marked. If no text of the
  * block lies in the range, the part that covers the range is hovered.
- * The hovered part has the class `line-hover`. */
+ * The hovered part has the class `line-hover`. The text in the range of
+ * each of `marks` has the classes of that mark. */
 export function markedElement(
   block: Block,
   linked: Part | undefined,
   marked: Part | CommentRange | undefined,
+  marks: readonly RangeMark[] = [],
 ): { node: Element; hovered: Part | undefined } {
-  const slices = new Map<Element, { text: Text; slice: [number, number] }>();
-  let part: Part | undefined;
-  if (marked && "start_line" in marked) {
-    for (const { node, map, text } of block.texts) {
-      const slice = renderedSlice(map, text.value.length, marked);
-      if (slice) slices.set(node, { text, slice });
-    }
-    if (slices.size === 0) part = coveringPart(block, { range: marked });
-  } else {
-    part = marked;
+  const range = marked && "start_line" in marked ? marked : undefined;
+  const all = range ? [{ range }, ...marks] : marks;
+  const slices = new Map<Element, { text: Text; slices: Slice[] }>();
+  let inRange = false;
+  for (const { node, map, text } of all.length > 0 ? block.texts : []) {
+    const here = all.flatMap((mark): Slice[] => {
+      const slice = renderedSlice(map, text.value.length, mark.range);
+      return slice ? [{ slice, mark }] : [];
+    });
+    if (here.length > 0) slices.set(node, { text, slices: here });
+    inRange ||= here.some(({ mark }) => mark.range === range);
   }
+  const part = range
+    ? inRange
+      ? undefined
+      : coveringPart(block, { range })
+    : (marked as Part | undefined);
   if (!linked?.node && !part?.node && slices.size === 0) {
     return { node: block.node, hovered: part };
   }
@@ -394,10 +431,11 @@ export function markedElement(
       ].filter((c) => typeof c === "string"),
     );
     const mark = slices.get(el);
-    if (!mark) return own;
+    const [first] = mark?.slices ?? [];
+    if (!mark || !first) return own;
     return isCodeLine(el)
-      ? withCodeMark(own, mark.slice)
-      : withTextMark(own, mark.text, mark.slice);
+      ? withCodeMark(own, first)
+      : withTextMarks(own, mark.text, mark.slices);
   });
   return { node, hovered: part };
 }

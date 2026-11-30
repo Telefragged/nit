@@ -11,7 +11,7 @@
 // its last line. A table cell also has `data-chars`, the range of its
 // content's characters.
 
-import type { Side } from "../api/types";
+import type { CommentRange, Side } from "../api/types";
 import type { LineOrRange } from "./comments";
 import { parseChars, type LinkSpan, type Lines } from "./diffLink";
 import {
@@ -180,6 +180,15 @@ function textTarget(range: Range): DraftTarget | SelectionMiss | null {
   const first = own[0];
   const last = own.at(-1);
   if (!first || !last) return null;
+  const source = sourceBetween(first, last, range);
+  return source && { file, side, at: { range: source } };
+}
+
+function sourceBetween(
+  first: HTMLElement,
+  last: HTMLElement,
+  range: Range,
+): CommentRange | null {
   const firstMap = parseSourceMap(first.dataset.source ?? "");
   const lastMap = parseSourceMap(last.dataset.source ?? "");
   const to = offsetIn(last, range.endContainer, range.endOffset);
@@ -192,17 +201,21 @@ function textTarget(range: Range): DraftTarget | SelectionMiss | null {
   const end = endPlace(last, lastMap, to);
   if (!before(start, end) || end.char < 1) return null;
   return {
-    file,
-    side,
-    at: {
-      range: {
-        start_line: start.line,
-        start_char: start.char,
-        end_line: end.line,
-        end_char: end.char,
-      },
-    },
+    start_line: start.line,
+    start_char: start.char,
+    end_line: end.line,
+    end_char: end.char,
   };
+}
+
+/** The source of the text that `range` selects in rendered Markdown, for
+ * a page that shows one text with one side. Null when the range selects
+ * no text of the source. */
+export function selectedSource(range: Range): CommentRange | null {
+  const texts = swept(range, "[data-source]");
+  const first = texts[0];
+  const last = texts.at(-1);
+  return first && last ? sourceBetween(first, last, range) : null;
 }
 
 /** The side both boundary cells can express, preferring "new" (the

@@ -6,9 +6,9 @@ import type { CommentRange, Side } from "../../api/types";
 import { parseChars } from "../../lib/diffLink";
 import {
   type Block,
-  MARK_CLASSES,
   markedElement,
   type Part,
+  type RangeMark,
 } from "../../lib/document";
 import { highlight, markTextRange } from "../../lib/highlight";
 import type { Press } from "../../lib/useLineDrag";
@@ -37,7 +37,12 @@ const docComponents: Components = {
         {...props}
         dangerouslySetInnerHTML={{
           __html: mark
-            ? markTextRange(html, mark[0], mark[1], MARK_CLASSES.join(" "))
+            ? markTextRange(
+                html,
+                mark[0],
+                mark[1],
+                String(data["data-mark-class"]),
+              )
             : html,
         }}
       />
@@ -49,8 +54,9 @@ const docComponents: Components = {
  * gutter has a link to the lines of the block in that file. `change` is
  * the block's class suffix in a diff: added or removed. `linked` is the
  * part to show as linked: the block itself, or a part inside it. `marked`
- * is the part, or the range of text, to show as hovered. A block that
- * comes from source lines is a part for the `c` key (lib/selection). */
+ * is the part, or the range of text, to show as hovered. `marks` are
+ * ranges of text with classes of their own. A block that comes from
+ * source lines is a part for the `c` key (lib/selection). */
 function DocBlock({
   file,
   block,
@@ -58,6 +64,7 @@ function DocBlock({
   change = "",
   linked,
   marked,
+  marks,
   press,
 }: {
   file?: string;
@@ -66,12 +73,13 @@ function DocBlock({
   change?: string;
   linked?: Part;
   marked?: Part | CommentRange;
+  marks?: readonly RangeMark[];
   press?: Press;
 }) {
   // The library types its result as the global `JSX.Element`, which the
   // React 19 types do not declare.
   const { content, hovered } = useMemo(() => {
-    const { node, hovered } = markedElement(block, linked, marked);
+    const { node, hovered } = markedElement(block, linked, marked, marks);
     const content = toJsxRuntime(node, {
       Fragment,
       jsx,
@@ -80,7 +88,7 @@ function DocBlock({
       passKeys: true,
     }) as ReactElement;
     return { content, hovered };
-  }, [block, linked, marked]);
+  }, [block, linked, marked, marks]);
   const [start, end] = block.lines;
   const own =
     (linked && !linked.node ? " linked" : "") +

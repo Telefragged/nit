@@ -47,8 +47,21 @@ export default function DocumentPage() {
   });
   const summary = stored.data;
   const live = useDocument(number);
-  const { text, version, runs, error, edit, append, hold, posted, lines } =
-    live;
+  const {
+    text,
+    version,
+    runs,
+    threads,
+    error,
+    edit,
+    append,
+    threadsAt,
+    comment,
+    reply,
+    hold,
+    posted,
+    lines,
+  } = live;
   const [params, updateParams] = useUrlParams();
   const range = useMemo(
     () => versionRange(runs, params.get("version"), params.get("against")),
@@ -71,7 +84,14 @@ export default function DocumentPage() {
         : sideText(lines(shownVersion, shownVersion), "new"),
     [shownVersion, lines],
   );
-  const shownText = oldText ?? text;
+  const old = useMemo(
+    () =>
+      shownVersion === undefined || oldText === null
+        ? null
+        : { text: oldText, threads: threadsAt(shownVersion) },
+    [shownVersion, oldText, threadsAt],
+  );
+  const shown = old ?? (text === undefined ? null : { text, threads });
   const [linked, setLinked] = useState<BlockLink | null>(null);
   const link = useMemo(() => ({ linked, onLink: setLinked }), [linked]);
   const [editing, setEditing] = useState<{
@@ -109,12 +129,14 @@ export default function DocumentPage() {
               edit,
             }
           : undefined,
+      comment: (range, body) => comment(range, body, shownVersion),
+      reply,
     }),
-    [editing, edit, hold, shownVersion],
+    [editing, edit, comment, reply, hold, shownVersion],
   );
   const references = useMemo(
-    () => referencesByLine(shownText ?? ""),
-    [shownText],
+    () => referencesByLine(shown?.text ?? ""),
+    [shown?.text],
   );
   const changes = useMemo(
     () =>
@@ -150,14 +172,15 @@ export default function DocumentPage() {
         <DocumentLinkContext.Provider value={link}>
           {diff ? (
             <DocumentDiff lines={diff} />
-          ) : shownText !== undefined ? (
+          ) : shown ? (
             <>
               <DocumentBlocks
-                text={shownText}
+                text={shown.text}
                 references={references}
+                threads={shown.threads}
                 actions={actions}
               />
-              {oldText === null ? <DocumentComposer onAppend={append} /> : null}
+              {old ? null : <DocumentComposer onAppend={append} />}
             </>
           ) : (
             <div className="skeleton" style={{ height: 260 }} />

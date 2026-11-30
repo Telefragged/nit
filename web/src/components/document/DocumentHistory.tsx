@@ -59,6 +59,7 @@ export default function DocumentHistory({
         sideOffset={GAP_FROM_BUTTON_TO_TOP_OF_BAR}
         className="w-[340px] gap-0 shadow-none"
         aria-label="Document history"
+        aria-modal={false}
       >
         <Collapsible open={content.expanded}>
           <CollapsiblePanel>
