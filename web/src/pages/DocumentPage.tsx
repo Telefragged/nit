@@ -21,6 +21,7 @@ import {
   versionRange,
 } from "../lib/documentVersions";
 import { referencesByLine } from "../lib/reference";
+import { sideText } from "../lib/rendered";
 import { useLiveChanges } from "../lib/useChangeStream";
 import { useDocument } from "../lib/useDocument";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -56,9 +57,21 @@ export default function DocumentPage() {
   const from = range ? runs[range.from]?.version : undefined;
   const to = range ? runs[range.to]?.version : undefined;
   const diff = useMemo(
-    () => (from !== undefined && to !== undefined ? lines(from, to) : null),
+    () =>
+      from !== undefined && to !== undefined && from !== to
+        ? lines(from, to)
+        : null,
     [from, to, lines],
   );
+  const shownVersion = from === to ? to : undefined;
+  const oldText = useMemo(
+    () =>
+      shownVersion === undefined
+        ? null
+        : sideText(lines(shownVersion, shownVersion), "new"),
+    [shownVersion, lines],
+  );
+  const shownText = oldText ?? text;
   const [linked, setLinked] = useState<BlockLink | null>(null);
   const link = useMemo(() => ({ linked, onLink: setLinked }), [linked]);
   const [editing, setEditing] = useState<{
@@ -85,16 +98,24 @@ export default function DocumentPage() {
   });
   const actions: DocumentActions = useMemo(
     () => ({
-      editing: editing?.block ?? null,
-      onEdit: (block) => {
-        editing?.release();
-        setEditing(block === null ? null : { block, release: hold() });
-      },
-      edit,
+      text:
+        shownVersion === undefined
+          ? {
+              editing: editing?.block ?? null,
+              onEdit: (block) => {
+                editing?.release();
+                setEditing(block === null ? null : { block, release: hold() });
+              },
+              edit,
+            }
+          : undefined,
     }),
-    [editing, edit, hold],
+    [editing, edit, hold, shownVersion],
   );
-  const references = useMemo(() => referencesByLine(text ?? ""), [text]);
+  const references = useMemo(
+    () => referencesByLine(shownText ?? ""),
+    [shownText],
+  );
   const changes = useMemo(
     () =>
       [
@@ -128,18 +149,15 @@ export default function DocumentPage() {
         </div>
         <DocumentLinkContext.Provider value={link}>
           {diff ? (
-            <DocumentDiff
-              lines={diff}
-              only={range?.from === range?.to ? "new" : undefined}
-            />
-          ) : text !== undefined ? (
+            <DocumentDiff lines={diff} />
+          ) : shownText !== undefined ? (
             <>
               <DocumentBlocks
-                text={text}
+                text={shownText}
                 references={references}
                 actions={actions}
               />
-              <DocumentComposer onAppend={append} />
+              {oldText === null ? <DocumentComposer onAppend={append} /> : null}
             </>
           ) : (
             <div className="skeleton" style={{ height: 260 }} />
