@@ -18,7 +18,14 @@ import { toMarkdown } from "mdast-util-to-markdown";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import type { CommentRange } from "../api/types";
 import { remarkDetails } from "./markdownDetails";
+import {
+  alignText,
+  renderedSlice,
+  sourceAt,
+  type SourceMap,
+} from "./sourceMap";
 
 /** A block that the editor shows whole and does not edit: a reference,
  * or Markdown that the schema has no node for, such as a table. `source`
@@ -438,4 +445,168 @@ export function reconciled(
   if (doc.childCount - removed + nodes.length === 0)
     nodes.push(schema.node("paragraph"));
   return { from, to, nodes };
+}
+
+/** The text of a rich text block as one string, with the place in the
+ * source of the block of each character. Lines count from 1 at the first
+ * line of the block. */
+interface BlockText {
+  map: SourceMap;
+  length: number;
+}
+
+const blockTexts = new WeakMap<Node, BlockText>();
+
+function fencedMap(value: string, line: number, char: number): SourceMap {
+  let at = 0;
+  return value.split("\n").map((text, i) => {
+    const run = { at, line: line + 1 + i, char };
+    at += text.length + 1;
+    return run;
+  });
+}
+
+function blockText(node: Node, source: string): BlockText {
+  const known = blockTexts.get(node);
+  if (known) return known;
+  const map: SourceMap = [];
+  let length = 0;
+  const add = (value: string, runs: SourceMap) => {
+    map.push(...runs.map((run) => ({ ...run, at: run.at + length })));
+    length += value.length;
+  };
+  const visit = (at: Root | RootContent) => {
+    const from = at.position?.start;
+    const to = at.position?.end;
+    if (
+      (at.type === "text" || at.type === "inlineCode" || at.type === "code") &&
+      from?.offset !== undefined &&
+      to?.offset !== undefined &&
+      at.value
+    ) {
+      const slice = source.slice(from.offset, to.offset);
+      const place = { line: from.line, char: from.column - 1 };
+      add(
+        at.value,
+        at.type === "code" && /^(```|~~~)/.test(slice)
+          ? fencedMap(at.value, place.line, place.char)
+          : alignText(at.value, slice, place),
+      );
+    }
+    if ("children" in at) at.children.forEach(visit);
+  };
+  visit(processor.parse(source));
+  const text = { map, length };
+  blockTexts.set(node, text);
+  return text;
+}
+
+/** A rich text node of a document: its text nodes as `runs`, each with
+ * its position in the document and its index in the text of the block. */
+interface RichBlock extends Placed {
+  line: number;
+  lines: number;
+  runs: { pos: number; at: number; length: number }[];
+  text: BlockText | null;
+}
+
+function richBlocks(doc: Node): RichBlock[] {
+  const lines = blockLines(doc);
+  return layout(doc).blocks.map((block) => {
+    const runs: RichBlock["runs"] = [];
+    let at = 0;
+    block.node.descendants((node, pos) => {
+      if (!node.isText) return;
+      const length = node.text?.length ?? 0;
+      runs.push({ pos: block.pos + 1 + pos, at, length });
+      at += length;
+    });
+    return {
+      ...block,
+      line: lines.get(block.node) ?? 1,
+      lines: block.source.split("\n").length,
+      runs,
+      text:
+        block.node.type.name === "sourceBlock"
+          ? null
+          : blockText(block.node, block.source),
+    };
+  });
+}
+
+const shifted = (range: CommentRange, by: number): CommentRange => ({
+  ...range,
+  start_line: range.start_line - by,
+  end_line: range.end_line - by,
+});
+
+/** The parts of the rich text of `doc` whose source lies in `range` of
+ * the text of `doc`, as positions in the document. */
+export function rangeSpans(
+  doc: Node,
+  range: CommentRange,
+): { from: number; to: number }[] {
+  return richBlocks(doc).flatMap(({ line, runs, text }) => {
+    const slice =
+      text && renderedSlice(text.map, text.length, shifted(range, line - 1));
+    if (!slice) return [];
+    return runs.flatMap((run) => {
+      const from = Math.max(slice[0], run.at);
+      const to = Math.min(slice[1], run.at + run.length);
+      return from < to
+        ? [{ from: run.pos + from - run.at, to: run.pos + to - run.at }]
+        : [];
+    });
+  });
+}
+
+/** The range of the text of `doc` that is the source of the content
+ * from `from` to `to` of the document. A source block in the content
+ * counts whole. Null when the content has no source. */
+export function sourceRange(
+  doc: Node,
+  from: number,
+  to: number,
+): CommentRange | null {
+  let start: { line: number; char: number } | undefined;
+  let end: { line: number; char: number } | undefined;
+  for (const block of richBlocks(doc)) {
+    const { node, pos, line, runs, text, source } = block;
+    if (pos + node.nodeSize <= from || pos >= to) continue;
+    if (!text) {
+      const last = source.split("\n").at(-1) ?? "";
+      start ??= { line, char: 0 };
+      end = { line: line + block.lines - 1, char: last.length };
+      continue;
+    }
+    for (const run of runs) {
+      const first = Math.max(from, run.pos) - run.pos;
+      const after = Math.min(to, run.pos + run.length) - run.pos;
+      if (first >= after) continue;
+      const head = sourceAt(text.map, run.at + first);
+      const tail = sourceAt(text.map, run.at + after - 1);
+      start ??= { line: head.line + line - 1, char: head.char };
+      end = { line: tail.line + line - 1, char: tail.char + 1 };
+    }
+  }
+  return start && end
+    ? {
+        start_line: start.line,
+        start_char: start.char,
+        end_line: end.line,
+        end_char: end.char,
+      }
+    : null;
+}
+
+/** The position in `doc` after the top-level node that contains `line`
+ * of the text of `doc`: the last node that starts on or above the line.
+ * Lines count from 1. */
+export function positionBelow(doc: Node, line: number): number {
+  let below = 0;
+  for (const block of richBlocks(doc)) {
+    if (block.line > line && below > 0) break;
+    below = block.pos + block.node.nodeSize;
+  }
+  return below;
 }

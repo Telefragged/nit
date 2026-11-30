@@ -17,6 +17,7 @@ import {
   type Diff,
 } from "../../api/types";
 import { referencesByLine } from "../../lib/reference";
+import type { DocumentThread } from "../../lib/useDocument";
 import DocumentEditor from "./DocumentEditor";
 
 const PATH = "src/auth/rotate.rs";
@@ -141,7 +142,43 @@ const RICH =
     "\u0060",
   );
 
-function Page({ text }: { text: string }): ReactNode {
+const THREADS: DocumentThread[] = [
+  {
+    id: "40@2",
+    anchor: {
+      range: { start_line: 3, start_char: 9, end_line: 3, end_char: 37 },
+    },
+    resolved: false,
+    comments: [
+      {
+        writer: "reviewer",
+        created_at: ago(30),
+        body: "Which caller revokes the family: the store or the handler?",
+      },
+      {
+        writer: "author",
+        created_at: ago(12),
+        body: "The store, in `rotate`.",
+      },
+    ],
+  },
+  {
+    id: "52@2",
+    anchor: { line: 5 },
+    resolved: false,
+    comments: [
+      { writer: "reviewer", created_at: ago(25), body: "Add the status code." },
+    ],
+  },
+];
+
+function Page({
+  text,
+  threads = [],
+}: {
+  text: string;
+  threads?: DocumentThread[];
+}): ReactNode {
   return (
     <MemoryRouter>
       <QueryClientProvider client={queryClient}>
@@ -149,6 +186,11 @@ function Page({ text }: { text: string }): ReactNode {
           <DocumentEditor
             text={text}
             references={referencesByLine(text)}
+            comments={{
+              threads,
+              comment: () => undefined,
+              reply: () => undefined,
+            }}
             onEdit={() => undefined}
           />
         </div>
@@ -158,5 +200,7 @@ function Page({ text }: { text: string }): ReactNode {
 }
 
 export const Narration = () => <Page text={RICH} />;
+
+export const Threads = () => <Page text={NARRATION} threads={THREADS} />;
 
 export const File = () => <Page text={`[rotate.rs](${FILE}&line=3-5)`} />;

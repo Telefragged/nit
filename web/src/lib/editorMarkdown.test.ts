@@ -8,7 +8,9 @@ import {
   documentText,
   extensions,
   parseDocument,
+  rangeSpans,
   reconciled,
+  sourceRange,
 } from "./editorMarkdown";
 
 const schema = getSchema(extensions);
@@ -227,4 +229,66 @@ test("each block has its first line in the text", () => {
   const text = "# Title\n\nOne\ntwo.\n\n\n- item\n";
   const doc = parsed(text);
   expect([...blockLines(doc).values()]).toEqual([1, 3, 7]);
+});
+
+test("the source of a part of a paragraph is the part without its syntax", () => {
+  const text =
+    "# Title\n\nSome **bold** text and `code`.\n\n```rust\nfn run() {}\n```\n".replaceAll(
+      "`",
+      "\u0060",
+    );
+  const doc = parsed(text);
+  const at = (word: string, block: number) => {
+    let found = 0;
+    let pos = 0;
+    doc.forEach((node, offset, index) => {
+      if (index === block) pos = offset + 1 + node.textContent.indexOf(word);
+      found++;
+    });
+    return { from: pos, to: pos + word.length, found };
+  };
+  const bold = at("bold", 1);
+  expect(sourceRange(doc, bold.from, bold.to)).toEqual({
+    start_line: 3,
+    start_char: 7,
+    end_line: 3,
+    end_char: 11,
+  });
+  const run = at("run", 2);
+  const range = sourceRange(doc, run.from, run.to);
+  expect(range).toEqual({
+    start_line: 6,
+    start_char: 3,
+    end_line: 6,
+    end_char: 6,
+  });
+  expect(range && rangeSpans(doc, range)).toEqual([
+    { from: run.from, to: run.to },
+  ]);
+});
+
+test("the source range of a selection of text marks that selection", () => {
+  fc.assert(
+    fc.property(block, fc.nat(), fc.nat(), (node, a, b) => {
+      const doc = parsed(documentText(schema.node("doc", null, [node])));
+      const chars: number[] = [];
+      doc.descendants((child, pos) => {
+        if (child.isText)
+          for (let i = 0; i < (child.text?.length ?? 0); i++)
+            chars.push(pos + i);
+      });
+      fc.pre(chars.length > 0);
+      const [first = 0, last = 0] = [a % chars.length, b % chars.length].sort(
+        (x, y) => x - y,
+      );
+      const from = chars[first] ?? 0;
+      const to = (chars[last] ?? 0) + 1;
+      const range = sourceRange(doc, from, to);
+      expect(range).not.toBeNull();
+      const spans = range ? rangeSpans(doc, range) : [];
+      expect(Math.min(...spans.map((span) => span.from))).toBe(from);
+      expect(Math.max(...spans.map((span) => span.to))).toBe(to);
+    }),
+    { numRuns: 300 },
+  );
 });
