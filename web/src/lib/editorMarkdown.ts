@@ -23,7 +23,7 @@ import { remarkDetails } from "./markdownDetails";
 /** A block that the editor shows whole and does not edit: a reference,
  * or Markdown that the schema has no node for, such as a table. `source`
  * is its Markdown. */
-const SourceBlock = TiptapNode.create({
+export const SourceBlock = TiptapNode.create({
   name: "sourceBlock",
   group: "block",
   atom: true,

@@ -47,6 +47,37 @@
   margin: 0 0 8px;
 }
 
+.document-editor.rendered-markdown {
+  max-width: none;
+  padding: 0;
+  outline: none;
+}
+
+.document-editor ul[data-type="taskList"] {
+  padding-left: 0;
+  list-style: none;
+}
+
+.document-editor ul[data-type="taskList"] > li {
+  display: flex;
+  gap: 8px;
+}
+
+.document-editor ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.document-editor li > :is(p, div) > p,
+.document-editor li > p {
+  margin-bottom: 4px;
+}
+
+.document-editor .ProseMirror-selectednode {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
 .thread-mark,
 .document-page .comment-range-active {
   border-bottom: 2px solid var(--color-mark-strong);
