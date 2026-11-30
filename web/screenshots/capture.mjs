@@ -443,18 +443,23 @@ const captures = [
     name: "document-edited",
     path: "/documents/1",
     actions: async (page) => {
-      const scrollControlsAboveFixedBar = () =>
-        page.evaluate(() => {
-          window.scrollTo(0, document.documentElement.scrollHeight);
-        });
-      await scrollControlsAboveFixedBar();
-      await clickNow(page.getByRole("button", { name: "Add text" }));
-      await fillNow(
-        page.locator(".document-composer textarea"),
-        "## The test\n\nThe second use of one token fails.\n\nhttp://127.0.0.1:8877/changes/11?revision=1&file=tests%2Frotation.rs&line=13-15",
+      await page.locator(".document-editor").focus();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type(
+        "## The test\nThe second use of one token fails.\n",
       );
-      await scrollControlsAboveFixedBar();
-      await clickNow(page.getByRole("button", { name: "Add", exact: true }));
+      await page.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData(
+          "text/plain",
+          "http://127.0.0.1:8877/changes/11?revision=1&file=tests%2Frotation.rs&line=13-15",
+        );
+        document
+          .querySelector(".document-editor")
+          .dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData: data, bubbles: true }),
+          );
+      });
       await untilReady(page);
       await clickNow(page.getByRole("button", { name: "Send to author" }));
       await untilDom(

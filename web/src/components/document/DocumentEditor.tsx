@@ -1,4 +1,5 @@
 import type { Node } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   type Editor,
@@ -33,6 +34,7 @@ import {
   SourceBlock,
   sourceRange,
 } from "../../lib/editorMarkdown";
+import { referencesByLine } from "../../lib/reference";
 import { selectedSource } from "../../lib/selection";
 import { useShortcut } from "../../lib/shortcutKey";
 import type { DocumentThread } from "../../lib/useDocument";
@@ -174,17 +176,23 @@ function Decorations({
  * `c` key does the same. A press outside the floating panel closes it,
  * after a confirmation when its editor has text. A resolved thread has
  * no mark. An open thread whose text is gone shows below the block that
- * contains its place. */
+ * contains its place.
+ *
+ * A pasted address of a reference goes in as that reference. With
+ * `onUpload`, a dropped or pasted file uploads, and the reference that
+ * `onUpload` resolves to, as Markdown, goes in at the caret. */
 export default function DocumentEditor({
   text,
   references,
   comments,
   onEdit,
+  onUpload,
 }: {
   text: string;
   references: ReadonlyMap<number, Reference>;
   comments: DocumentComments;
   onEdit?: (text: string) => void;
+  onUpload?: (file: File) => Promise<string>;
 }) {
   const { threads } = comments;
   const editable = onEdit !== undefined;
@@ -217,6 +225,32 @@ export default function DocumentEditor({
         commentOnSelection.current();
         return true;
       },
+      handlePaste: (_, event) => {
+        const files = [...(event.clipboardData?.files ?? [])];
+        const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+        if (files.length > 0) insertFiles.current(files);
+        else if (!text.includes("\n") && referencesByLine(text).size === 1)
+          insertSource.current(text);
+        else return false;
+        return true;
+      },
+      handleDrop: (view, event, _, moved) => {
+        const files = [...(event.dataTransfer?.files ?? [])];
+        if (moved || files.length === 0) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({
+          left: event.clientX,
+          top: event.clientY,
+        });
+        if (at)
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.near(view.state.doc.resolve(at.pos)),
+            ),
+          );
+        insertFiles.current(files);
+        return true;
+      },
     },
     onUpdate: ({ editor }) => {
       onEdit?.(documentText(editor.state.doc));
@@ -238,6 +272,18 @@ export default function DocumentEditor({
         .setMeta("addToHistory", false),
     );
   }, [editor, text, references]);
+
+  const insertSource = useRef<(source: string) => void>(() => undefined);
+  const insertFiles = useRef<(files: File[]) => void>(() => undefined);
+  useEffect(() => {
+    insertSource.current = (source) => {
+      editor.commands.insertContent({ type: "sourceBlock", attrs: { source } });
+    };
+    insertFiles.current = (files) => {
+      for (const file of files)
+        void onUpload?.(file).then(insertSource.current, () => undefined);
+    };
+  }, [editor, onUpload]);
 
   const commentOnSelection = useRef<() => void>(() => undefined);
   useEffect(() => {

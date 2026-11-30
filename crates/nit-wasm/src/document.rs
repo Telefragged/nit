@@ -117,12 +117,6 @@ impl DocumentReplica {
         self.document.editor(Writer::Reviewer).set_text(text);
     }
 
-    /// Adds `text` at the end as a block of its own, after one empty
-    /// line.
-    pub fn append(&mut self, text: &str) {
-        self.document.editor(Writer::Reviewer).append(text);
-    }
-
     /// The threads of the document, in the order of their ranges: a
     /// `Thread<ThreadId, FileAnchor>[]`. The anchor of each is the range
     /// of its text in the source, or its line when the text is gone.

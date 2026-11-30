@@ -33,9 +33,6 @@ export interface LiveDocument {
   /** Changes the text of the replica to `change` of it, as one splice,
    * and posts the edit. */
   edit: (change: (text: string) => string) => void;
-  /** Adds `markdown` at the end of the text as a block of its own, and
-   * posts the edit. */
-  append: (markdown: string) => void;
   /** The threads on the text at a version of the replica. */
   threadsAt: (version: Version) => readonly DocumentThread[];
   /** Starts a thread with the comment `body` on a range of the source
@@ -162,15 +159,6 @@ export function useDocument(number: number): LiveDocument {
     },
     [write],
   );
-  const append = useCallback(
-    (markdown: string) => {
-      write((replica) => {
-        replica.append(markdown);
-      });
-    },
-    [write],
-  );
-
   const comment = useCallback(
     (range: CommentRange, body: string, version?: Version) => {
       let thread: ThreadId | undefined;
@@ -220,7 +208,6 @@ export function useDocument(number: number): LiveDocument {
     error: failed?.number === number ? failed.error : null,
     failure,
     edit,
-    append,
     threadsAt,
     comment,
     reply,
