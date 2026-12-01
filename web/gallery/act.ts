@@ -21,15 +21,13 @@ export async function clickNow(locator: Locator) {
   await (await one(locator)).click({ force: true });
 }
 
-/** The page half of `untilDom`, as source text: it resolves once
- * `test(arg)` returns true. It runs the test now, then after each DOM
- * mutation. */
-const OBSERVE = `(test, arg) =>
+const RESOLVE_ONCE_TEST_PASSES = `(test, arg) =>
   new Promise((resolve) => {
     const observer = new MutationObserver(check);
     function check() {
       if (!test(arg)) return;
       observer.disconnect();
+      document.removeEventListener("focusin", check);
       resolve();
     }
     observer.observe(document, {
@@ -38,6 +36,7 @@ const OBSERVE = `(test, arg) =>
       attributes: true,
       characterData: true,
     });
+    document.addEventListener("focusin", check);
     check();
   })`;
 
@@ -47,7 +46,10 @@ export const untilDom = (
   page: Page,
   test: (arg: never) => boolean,
   arg?: unknown,
-) => page.evaluate(`(${OBSERVE})(${test.toString()}, ${JSON.stringify(arg)})`);
+) =>
+  page.evaluate(
+    `(${RESOLVE_ONCE_TEST_PASSES})(${test.toString()}, ${JSON.stringify(arg)})`,
+  );
 
 /** Resolves once `selector` matches an element of the page.
  *
@@ -55,19 +57,19 @@ export const untilDom = (
  * step waits for the list or for the state of the head. */
 export const untilSelector = (page: Page, selector: string) =>
   page.evaluate(
-    `(${OBSERVE})((s) => !!document.querySelector(s), ${JSON.stringify(selector)})`,
+    `(${RESOLVE_ONCE_TEST_PASSES})((s) => !!document.querySelector(s), ${JSON.stringify(selector)})`,
   );
 
 export const untilIdle = (page: Page) =>
   page.evaluate(
-    `(${OBSERVE})(() => !document.querySelector('[aria-busy="true"]'))`,
+    `(${RESOLVE_ONCE_TEST_PASSES})(() => !document.querySelector('[aria-busy="true"]'))`,
   );
 
 /** Resolves once the one element that `selector` matches is `width` pixels
  * wide. */
 export const untilWidth = (page: Page, selector: string, width: number) =>
   page.evaluate(
-    `(${OBSERVE})(
+    `(${RESOLVE_ONCE_TEST_PASSES})(
       ([s, w]) => document.querySelector(s)?.getBoundingClientRect().width === w,
       ${JSON.stringify([selector, width])},
     )`,
