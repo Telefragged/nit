@@ -1210,9 +1210,9 @@ const captures = [
       await page.keyboard.press("a");
       await untilOpened(page, '[role="dialog"]');
       await untilScrollLocked(page);
-      const cover = page.getByPlaceholder(
-        "Cover message (saved with your decision)…",
-      );
+      const cover = page.getByRole("textbox", {
+        name: "Cover message (saved with your decision)…",
+      });
       await one(cover);
       await cover.pressSequentially(
         "Nice cleanup — two nits inline, otherwise ready.",

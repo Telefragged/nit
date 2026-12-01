@@ -1,9 +1,10 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 /**
  * A modal dialog: a centered card with `title` in its head, `children` in
- * its body, and `actions` in a row at its bottom.
+ * its body, and `actions` in a row at its bottom. The first control of
+ * the card has the focus when the modal opens.
  *
  * Opening is mounting, so the caller renders the modal only while it is
  * open. Escape and a press on the backdrop call `onDismiss`. The modal
@@ -14,7 +15,6 @@ export default function Modal({
   aside,
   className,
   onDismiss,
-  initialFocus,
   actions,
   children,
 }: {
@@ -25,9 +25,6 @@ export default function Modal({
   /** Sets the width of the card. */
   className: string;
   onDismiss: () => void;
-  /** The element that has the focus when the modal opens. Without it, the
-   * first control of the card has the focus. */
-  initialFocus?: RefObject<HTMLElement | null>;
   actions: ReactNode;
   children: ReactNode;
 }) {
@@ -38,7 +35,7 @@ export default function Modal({
         if (!open) onDismiss();
       }}
     >
-      <DialogContent className={className} initialFocus={initialFocus}>
+      <DialogContent className={className}>
         <div className="modal-head">
           <DialogTitle>{title}</DialogTitle>
           {aside}

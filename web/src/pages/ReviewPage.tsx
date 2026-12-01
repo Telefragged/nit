@@ -474,7 +474,7 @@ export default function ReviewPage() {
         if (selected !== latestRevision) onRight(latestRevision);
       } else if (key === "a") {
         // preventDefault, or the keystroke's own text insertion lands in
-        // the cover-message textarea the opening modal focuses.
+        // the cover message field the opening modal focuses.
         e.preventDefault();
         setReplyOpen(true);
       } else if (key?.endsWith("?")) {

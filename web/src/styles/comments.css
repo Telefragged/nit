@@ -510,16 +510,14 @@ summary.log-line:hover {
   flex: none; /* keep the banner label on one line in the narrow dialog */
 }
 
-.reply-modal textarea {
-  width: 100%;
-  min-height: 96px;
-  padding: 8px 12px;
-  background: var(--color-background);
+.reply-modal .editor {
+  max-width: none;
+  margin: 0;
+}
 
-  /* autosizes like the inline editor (see .editor textarea). */
-  resize: none;
+.reply-modal .rich-text-input {
+  min-height: 96px;
   max-height: 50vh;
-  overflow-y: auto;
 }
 
 .modal-actions {
