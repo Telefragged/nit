@@ -24,7 +24,7 @@ import {
   TooltipTrigger,
 } from "./ui/tooltip";
 
-const GAP_ABOVE_TEXT = 6;
+const GAP = 6;
 
 const TOOLTIP_DELAY_MS = 500;
 
@@ -144,7 +144,8 @@ function ToolButton({
 }
 
 /** The toolbar of the selected text of `editor`. It floats above the
- * selection while the editor has the focus, and fades in and out. Its
+ * selection while the editor has the focus, or below it when the window
+ * has no room above, and fades in and out. Its
  * buttons toggle the marks and the lists of the selection. The Link
  * button, and Ctrl+K, show a field for the address of a link in place of
  * the buttons: Enter sets the link, or removes it when the field is
@@ -234,11 +235,13 @@ export default function SelectionToolbar({
     const end = editor.view.coordsAtPos(to, -1);
     const middle =
       (Math.min(start.left, end.left) + Math.max(start.right, end.right)) / 2;
+    const above = Math.min(start.top, end.top) - bar.current.offsetHeight - GAP;
+    const below = Math.max(start.bottom, end.bottom) + GAP;
     placeWithin(
       origin.current,
       bar.current,
       middle - bar.current.offsetWidth / 2,
-      Math.min(start.top, end.top) - bar.current.offsetHeight - GAP_ABOVE_TEXT,
+      above < 0 ? below : above,
     );
   }, [editor, shown, link, from, to]);
 
