@@ -1,7 +1,7 @@
 import { type CSSProperties, useLayoutEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { ChangeGraph, Tags } from "../api/types";
-import { draftsAt, type NodeActivity } from "../lib/comments";
+import type { NodeActivity } from "../lib/comments";
 import { LAYOUT_DENSE, type LaidNode, layoutGraph } from "../lib/graphLayout";
 import { DraftDecision, StatusDot } from "./badges";
 import { GraphRail } from "./GraphTable";
@@ -13,18 +13,6 @@ import { Button } from "./ui/button";
  * graph. */
 const WINDOW = 7;
 
-/**
- * The review header's graph of the changes that share a tag with the
- * current one: the tag graph (api/fold tagGraph) drawn as the dashboard's
- * rail beside one-line rows (status dot, subject, count of drafts at the
- * node's revision, count of open threads, draft decision, revision,
- * change number), the current change highlighted and the
- * others linking through. The selector picks which of the current
- * change's tag keys the graph follows. Unless `expanded`, the graph
- * scrolls inside a seven-row window centered on the current change.
- * A press on "Show all" or "Show less" calls `onExpandedChange` with the
- * other value.
- */
 export default function TagNav({
   tags,
   selectedKey,
@@ -140,7 +128,7 @@ function Row({
   current: boolean;
 }) {
   const { node } = ln;
-  const drafts = draftsAt(act, node.revision);
+  const drafts = act?.draftCount ?? 0;
   const unresolved = act?.unresolved ?? 0;
   const title = `${node.subject} · ${node.status}`;
   const inner = (

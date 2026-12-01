@@ -33,11 +33,11 @@ const GRAPH: ChangeGraph = {
 };
 
 const ACTIVITY = new Map<number, NodeActivity>([
-  [12, { draftRevisions: [], unresolved: 0, decision: "approve" }],
+  [12, { draftCount: 0, unresolved: 0, decision: "approve" }],
   [
     11,
     {
-      draftRevisions: [1, 1],
+      draftCount: 2,
       unresolved: 3,
       decision: "request_changes",
     },

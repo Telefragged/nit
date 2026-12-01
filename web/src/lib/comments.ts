@@ -428,19 +428,11 @@ export function threadKey(t: UiThread): string {
 /** What a node's activity badges draw, derived from the bulk change
  * folds and the reviewer's drafts overlay. */
 export interface NodeActivity {
-  /** The revision of each draft: the revision that a new thread opens
-   * on, or the revision of the thread that a reply answers. */
-  draftRevisions: readonly number[];
+  draftCount: number;
   /** Unresolved threads over every revision (`unresolvedThreads`). */
   unresolved: number;
   decision: Decision | null;
 }
-
-/** The count of the drafts in `act` that anchor to `revision`. */
-export const draftsAt = (
-  act: NodeActivity | undefined,
-  revision: number | null,
-): number => act?.draftRevisions.filter((r) => r === revision).length ?? 0;
 
 /** Each change's activity, keyed by change number: its open threads off
  * its projection, and its drafts and draft decision off the reviewer's
@@ -455,11 +447,7 @@ export function nodeActivity(
       return [
         p.id,
         {
-          draftRevisions: (overlay?.drafts ?? []).flatMap(({ comment }) => {
-            if ("anchor" in comment) return [comment.revision];
-            const thread = p.threads.find((t) => t.id === comment.thread_id);
-            return thread ? [anchorRevision(thread.anchor)] : [];
-          }),
+          draftCount: overlay?.drafts.length ?? 0,
           unresolved: unresolvedThreads(p),
           decision: overlay?.draft_decision?.decision ?? null,
         },
