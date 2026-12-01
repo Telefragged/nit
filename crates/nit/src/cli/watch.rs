@@ -90,6 +90,10 @@ pub struct WatchArgs {
     /// The session inbox to post to (default: `$CLAUDE_CODE_MESSAGING_SOCKET`).
     #[arg(long)]
     pub inbox: Option<PathBuf>,
+    /// The file that stores what the watch posted (default: a file in
+    /// `$XDG_DATA_HOME/nit/watch`).
+    #[arg(long)]
+    pub cursor: Option<PathBuf>,
     #[command(flatten)]
     pub select: SelectArgs,
     #[command(flatten)]
@@ -123,7 +127,10 @@ pub fn watch(args: WatchArgs) -> Result<()> {
     };
     // The parent is the session, or a shell that lives as long as it does.
     exit_with_parent()?;
-    let cursor = Cursor::open(&inbox.path, &args.select)?;
+    let cursor = match args.cursor {
+        Some(path) => Cursor { path },
+        None => Cursor::open(&inbox.path, &args.select)?,
+    };
     let posted = cursor.read()?;
     let (sender, received) = sync_channel(READ_AHEAD);
     let documents = DocumentFollower {

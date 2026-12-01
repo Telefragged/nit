@@ -122,6 +122,32 @@ fn watch_posts_a_review_to_the_inbox() {
     assert!(!text.contains("revision"), "dropped the push: {text}");
 }
 
+fn post_until_a_cursor_is_written(server: &TestServer, inbox: &Inbox, change_number: u64) {
+    review(server, change_number, "request_changes", "fix the unwrap");
+    inbox.next();
+    review(server, change_number, "request_changes", "and the expect");
+    inbox.next();
+}
+
+#[test]
+fn watch_writes_its_cursor_to_the_given_file() {
+    let (g, server, inbox, change_number) = session();
+    let cursor = g.dir.path().join("watch.cursor");
+
+    let mut args = inbox.args().to_vec();
+    args.extend(["--cursor", cursor.to_str().expect("utf-8 path")]);
+    let _watch = nit_spawn(&server, &g, &args, &[]);
+    post_until_a_cursor_is_written(&server, &inbox, change_number);
+
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&cursor).expect("read the cursor"))
+            .expect("a JSON cursor");
+    assert!(
+        written["positions"][change_number.to_string()].is_u64(),
+        "the position of the change in {written}"
+    );
+}
+
 fn reviewer_sends(server: &TestServer, old: &str, new: &str) {
     let mut reviewer = replica(server, 1);
     let start = reviewer.version();
