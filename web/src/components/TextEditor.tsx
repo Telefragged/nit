@@ -1,17 +1,11 @@
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { confirmDiscard } from "../lib/confirmDiscard";
-import { useAutosize } from "../lib/useAutosize";
+import RichTextInput from "./RichTextInput";
 import { Button } from "./ui/button";
 
-/** A textarea and its save and cancel row in one box. Cancel (button or
- * Escape) opens a confirmation prompt before it discards text that
- * differs from the text that the editor opened with. A parent component
+/** A field for rich text and its save and cancel row in one box. Cancel
+ * (button or Escape) opens a confirmation prompt before it discards
+ * text that differs from the text that the editor opened with. A parent component
  * that can unmount the editor, for example when the inline draft target
  * moves, should mirror `onDirtyChange` and call `confirmDiscard` before
  * it unmounts the editor. `children` are the controls at the start of the
@@ -50,16 +44,10 @@ export default function TextEditor({
   children?: ReactNode;
 }) {
   const [body, setBody] = useState(initial);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (takesFocus) textareaRef.current?.focus();
-  }, [takesFocus]);
 
   const hasBody = body.trim().length > 0;
   const canSave = (hasBody || savesEmpty) && !saving;
   const dirty = hasBody && body.trim() !== initial.trim();
-
-  useAutosize(textareaRef, body);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -78,17 +66,13 @@ export default function TextEditor({
 
   return (
     <div className="editor">
-      <textarea
-        ref={textareaRef}
+      <RichTextInput
         value={body}
         placeholder={placeholder}
-        onChange={(e) => {
-          setBody(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") requestCancel();
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
-        }}
+        takesFocus={takesFocus}
+        onChange={setBody}
+        onSave={save}
+        onCancel={requestCancel}
       />
       <div className="editor-actions">
         {children}

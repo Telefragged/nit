@@ -47,31 +47,10 @@
 .document-editor.rendered-markdown {
   max-width: none;
   padding: 0;
-  outline: none;
 }
 
 .document-editor .document-block:not(.rendered-markdown) a {
   text-decoration: none;
-}
-
-.document-editor ul[data-type="taskList"] {
-  padding-left: 0;
-  list-style: none;
-}
-
-.document-editor ul[data-type="taskList"] > li {
-  display: flex;
-  gap: 8px;
-}
-
-.document-editor ul[data-type="taskList"] > li > div {
-  flex: 1;
-  min-width: 0;
-}
-
-.document-editor li > :is(p, div) > p,
-.document-editor li > p {
-  margin-bottom: 4px;
 }
 
 .document-editor [data-node-view-wrapper] {

@@ -136,7 +136,8 @@ function DraftShortcut({ column }: { column: Column }) {
         result = { file: linked.file, side, at };
       }
       if (!result) return;
-      // preventDefault, or the keystroke lands in the editor's textarea.
+      // preventDefault, or the keystroke lands in the text field of the
+      // editor.
       e.preventDefault();
       if ("miss" in result) {
         if (range) {

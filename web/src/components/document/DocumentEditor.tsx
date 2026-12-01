@@ -41,7 +41,7 @@ import FloatingComment from "../FloatingComment";
 import TextEditor from "../TextEditor";
 import ThreadView from "../ThreadView";
 import DocumentBlock from "./DocumentBlock";
-import SelectionToolbar from "./SelectionToolbar";
+import SelectionToolbar from "../SelectionToolbar";
 
 interface Shown {
   firstLineByBlock: ReadonlyMap<Node, number>;
@@ -296,6 +296,7 @@ export default function DocumentEditor({
       return;
     const dom = selection.getRangeAt(0);
     const { view } = editor;
+    if (!view.dom.contains(dom.commonAncestorContainer)) return;
     const range = elementOf(dom.commonAncestorContainer)?.closest(
       "[data-node-view-wrapper]",
     )

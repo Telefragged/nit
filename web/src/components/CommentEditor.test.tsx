@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { writeIn } from "../test/richText";
 import CommentEditor from "./CommentEditor";
 
 afterEach(cleanup);
@@ -32,7 +33,7 @@ describe("CommentEditor", () => {
 
   it("saves the trimmed text on Ctrl+Enter and on the button", () => {
     const { onSave, text } = renderEditor({});
-    fireEvent.change(text, { target: { value: "  a note \n" } });
+    writeIn(text, "  a note \n");
     fireEvent.keyDown(text, { key: "Enter", ctrlKey: true });
     fireEvent.click(save());
     expect(onSave.mock.calls).toEqual([
@@ -44,7 +45,7 @@ describe("CommentEditor", () => {
   it("asks before Escape discards typed text", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { onCancel, text } = renderEditor({});
-    fireEvent.change(text, { target: { value: "a note" } });
+    writeIn(text, "a note");
     fireEvent.keyDown(text, { key: "Escape" });
     expect(confirm).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();
@@ -79,8 +80,23 @@ describe("CommentEditor", () => {
     });
     fireEvent.click(screen.getByRole("checkbox", { name: "Resolved" }));
     expect(save().disabled).toBe(true);
-    fireEvent.change(text, { target: { value: "Fixed in the next change" } });
+    writeIn(text, "Fixed in the next change");
     fireEvent.click(save());
     expect(onSave).toHaveBeenCalledWith("Fixed in the next change", true);
+  });
+
+  it("opens Markdown as rich text, and saves rich text as Markdown", () => {
+    const { onSave, text } = renderEditor({ initial: "Some **bold** text." });
+    expect(screen.getByText("bold").tagName).toBe("STRONG");
+    writeIn(
+      text,
+      "",
+      '<p>See <a href="/changes/4">change 4</a> and <em>this</em>.</p>',
+    );
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith(
+      "See [change 4](/changes/4) and *this*.",
+      undefined,
+    );
   });
 });

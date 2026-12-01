@@ -412,7 +412,7 @@ const captures = [
       await page.locator(".document-page p code").first().selectText();
       await page.keyboard.press("Control+Alt+m");
       await untilDom(page, () =>
-        document.activeElement?.matches(".floating-panel textarea"),
+        document.activeElement?.matches(".floating-panel .rich-text-input"),
       );
       await page.keyboard.type(
         "How does the store detect an earlier rotation?",
@@ -1001,7 +1001,7 @@ const captures = [
       await untilDom(page, () => !!document.querySelector(".outline-linked"));
       await page.keyboard.press("c");
       await fillNow(
-        page.locator(".floating-panel textarea"),
+        page.locator(".floating-panel .rich-text-input"),
         "Label the arrow with the request that it stands for.",
       );
     },
@@ -1014,7 +1014,7 @@ const captures = [
       await untilDom(page, () => !!document.querySelector(".outline-linked"));
       await page.keyboard.press("c");
       await fillNow(
-        page.locator(".floating-panel textarea"),
+        page.locator(".floating-panel .rich-text-input"),
         "Document the error responses next to the path.",
       );
     },
@@ -1030,7 +1030,7 @@ const captures = [
       );
       await page.keyboard.press("c");
       await fillNow(
-        page.locator("textarea"),
+        page.locator(".rich-text-input"),
         "Should revoke_family also bump the metrics counter?",
       );
     },
@@ -1050,10 +1050,10 @@ const captures = [
       );
       await page.keyboard.press("c");
       await fillNow(
-        page.locator(`${plan} textarea`),
+        page.locator(`${plan} .rich-text-input`),
         "Should the successor keep the expiry of the token it replaces?",
       );
-      await centerOn(page, page.locator(`${plan} textarea`));
+      await centerOn(page, page.locator(`${plan} .rich-text-input`));
     },
   },
   // A draft on one table cell of a rendered Markdown attachment: a click
@@ -1070,18 +1070,17 @@ const captures = [
       await untilDom(page, () => !!document.querySelector("td.linked"));
       await page.keyboard.press("c");
       await fillNow(
-        page.locator(`${plan} textarea`),
+        page.locator(`${plan} .rich-text-input`),
         "Should storage own the migration too?",
       );
-      await centerOn(page, page.locator(`${plan} textarea`));
+      await centerOn(page, page.locator(`${plan} .rich-text-input`));
       await page
         .locator(`${plan} td`, { hasText: "Endpoint" })
         .hover({ force: true });
     },
   },
-  // Autosize: the inline editor grows to fit a multi-line draft (useAutosize).
   {
-    name: "review-autosize-editor",
+    name: "review-long-draft",
     path: "/changes/11?against=base",
     actions: async (page) => {
       await expandAllFiles(page);
@@ -1091,7 +1090,7 @@ const captures = [
       );
       await page.keyboard.press("c");
       await fillNow(
-        page.locator("textarea"),
+        page.locator(".rich-text-input"),
         "Walk the family-revocation path here:\n" +
           "1. lookup() returns the presented token's row;\n" +
           "2. reuse flips the whole family to revoked in one statement;\n" +
@@ -1172,7 +1171,7 @@ const captures = [
       });
       await page.keyboard.press("c");
       await fillNow(
-        page.locator("textarea"),
+        page.locator(".rich-text-input"),
         "This whole reuse branch deserves its own unit test.",
       );
     },
@@ -1195,7 +1194,7 @@ const captures = [
       );
       await page.keyboard.press("c");
       await fillNow(
-        page.locator("textarea"),
+        page.locator(".rich-text-input"),
         "The pre-change signature returned Token directly — flag old callers.",
       );
     },

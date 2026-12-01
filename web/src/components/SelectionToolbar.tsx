@@ -13,16 +13,16 @@ import {
   Strikethrough,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { placeWithin } from "../../lib/place";
-import { Button } from "../ui/button";
-import { ButtonGroup } from "../ui/button-group";
-import { Kbd } from "../ui/kbd";
+import { placeWithin } from "../lib/place";
+import { Button } from "./ui/button";
+import { ButtonGroup } from "./ui/button-group";
+import { Kbd } from "./ui/kbd";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from "../ui/tooltip";
+} from "./ui/tooltip";
 
 const GAP_ABOVE_TEXT = 6;
 
@@ -148,14 +148,14 @@ function ToolButton({
  * buttons toggle the marks and the lists of the selection. The Link
  * button, and Ctrl+K, show a field for the address of a link in place of
  * the buttons: Enter sets the link, or removes it when the field is
- * empty, and Escape leaves the text as it is. The last button calls
- * `onComment`. */
+ * empty, and Escape leaves the text as it is. With `onComment`, the last
+ * button calls it. */
 export default function SelectionToolbar({
   editor,
   onComment,
 }: {
   editor: Editor;
-  onComment: () => void;
+  onComment?: () => void;
 }) {
   const [shown, setShown] = useState<{ leaving: boolean } | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -286,14 +286,16 @@ export default function SelectionToolbar({
                   />
                 </ButtonGroup>
                 <ButtonGroup>{toggles(LISTS)}</ButtonGroup>
-                <ButtonGroup>
-                  <ToolButton
-                    label="Comment"
-                    shortcut="Ctrl+Alt+M"
-                    icon={MessageSquarePlus}
-                    onPress={onComment}
-                  />
-                </ButtonGroup>
+                {onComment ? (
+                  <ButtonGroup>
+                    <ToolButton
+                      label="Comment"
+                      shortcut="Ctrl+Alt+M"
+                      icon={MessageSquarePlus}
+                      onPress={onComment}
+                    />
+                  </ButtonGroup>
+                ) : null}
               </ButtonGroup>
             </TooltipProvider>
           ) : (
@@ -308,6 +310,7 @@ export default function SelectionToolbar({
               onKeyDown={(e) => {
                 if (e.key === "Enter") setAddress(e.currentTarget.value);
                 if (e.key === "Escape") {
+                  e.stopPropagation();
                   setLink(null);
                   editor.commands.focus();
                 }
