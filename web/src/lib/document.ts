@@ -63,7 +63,7 @@ export interface Part {
 
 /** The parser of Markdown text: GitHub Flavored Markdown, with each
  * collapsible group as one node (`remarkDetails`). */
-const markdownParser = unified()
+export const markdownParser = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkDetails);

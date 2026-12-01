@@ -13,6 +13,7 @@ import {
   Strikethrough,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { placeWithin } from "../../lib/place";
 import { Button } from "../ui/button";
 import { ButtonGroup } from "../ui/button-group";
 import { Kbd } from "../ui/kbd";
@@ -25,70 +26,82 @@ import {
 
 const GAP_ABOVE_TEXT = 6;
 
-/** A tooltip opens after the pointer rests on a button for this time, in
- * milliseconds. The tooltip of the next button then opens at once. */
-const TOOLTIP_DELAY = 500;
+const TOOLTIP_DELAY_MS = 500;
 
-interface Tool {
+interface Toggle {
   label: string;
   shortcut: string;
   icon: LucideIcon;
-  /** The mark or node of the schema that the tool toggles. */
-  name: string;
-  run: (editor: Editor) => void;
+  schemaName: string;
+  command:
+    | "toggleBold"
+    | "toggleItalic"
+    | "toggleStrike"
+    | "toggleCode"
+    | "toggleBulletList"
+    | "toggleOrderedList"
+    | "toggleTaskList";
 }
 
-const TOOLS: Tool[] = [
+const MARKS: Toggle[] = [
   {
     label: "Bold",
     shortcut: "Ctrl+B",
     icon: Bold,
-    name: "bold",
-    run: (editor) => editor.chain().focus().toggleBold().run(),
+    schemaName: "bold",
+    command: "toggleBold",
   },
   {
     label: "Italic",
     shortcut: "Ctrl+I",
     icon: Italic,
-    name: "italic",
-    run: (editor) => editor.chain().focus().toggleItalic().run(),
+    schemaName: "italic",
+    command: "toggleItalic",
   },
   {
     label: "Strikethrough",
     shortcut: "Ctrl+Shift+S",
     icon: Strikethrough,
-    name: "strike",
-    run: (editor) => editor.chain().focus().toggleStrike().run(),
+    schemaName: "strike",
+    command: "toggleStrike",
   },
   {
     label: "Inline code",
     shortcut: "Ctrl+E",
     icon: Code,
-    name: "code",
-    run: (editor) => editor.chain().focus().toggleCode().run(),
+    schemaName: "code",
+    command: "toggleCode",
   },
+];
+
+const LISTS: Toggle[] = [
   {
     label: "Bullet list",
     shortcut: "Ctrl+Shift+8",
     icon: List,
-    name: "bulletList",
-    run: (editor) => editor.chain().focus().toggleBulletList().run(),
+    schemaName: "bulletList",
+    command: "toggleBulletList",
   },
   {
     label: "Numbered list",
     shortcut: "Ctrl+Shift+7",
     icon: ListOrdered,
-    name: "orderedList",
-    run: (editor) => editor.chain().focus().toggleOrderedList().run(),
+    schemaName: "orderedList",
+    command: "toggleOrderedList",
   },
   {
     label: "Check list",
     shortcut: "Ctrl+Shift+9",
     icon: ListTodo,
-    name: "taskList",
-    run: (editor) => editor.chain().focus().toggleTaskList().run(),
+    schemaName: "taskList",
+    command: "toggleTaskList",
   },
 ];
+
+const SCHEMA_NAMES = [...MARKS, ...LISTS]
+  .map(({ schemaName }) => schemaName)
+  .concat("link");
+const NONE: string[] = [];
 
 function ToolButton({
   label,
@@ -110,18 +123,13 @@ function ToolButton({
           <Button
             variant="ghost"
             size="icon"
-            className={`size-7${pressed ? " bg-muted text-foreground" : ""}`}
+            className="size-7 aria-pressed:bg-muted aria-pressed:text-foreground"
             aria-label={label}
             aria-pressed={pressed}
             onMouseDown={(e) => {
               e.preventDefault();
             }}
-            onClick={(e) => {
-              // A listener of the document takes a click as a press
-              // outside the floating comment that this click opens.
-              e.nativeEvent.stopPropagation();
-              onPress();
-            }}
+            onClick={onPress}
           />
         }
       >
@@ -153,15 +161,14 @@ export default function SelectionToolbar({
   const [link, setLink] = useState<string | null>(null);
   const origin = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const state = useEditorState({
+  const { from, to, active } = useEditorState({
     editor,
     selector: ({ editor }) => ({
       from: editor.state.selection.from,
       to: editor.state.selection.to,
-      active: TOOLS.filter(({ name }) => editor.isActive(name)).map(
-        ({ name }) => name,
-      ),
-      link: editor.isActive("link"),
+      active: editor.state.selection.empty
+        ? NONE
+        : SCHEMA_NAMES.filter((name) => editor.isActive(name)),
     }),
   });
 
@@ -176,13 +183,9 @@ export default function SelectionToolbar({
         !dragging &&
         (editor.isFocused || inBar);
       setShown((shown) =>
-        selects
-          ? shown && !shown.leaving
-            ? shown
-            : { leaving: false }
-          : shown && !shown.leaving
-            ? { leaving: true }
-            : shown,
+        selects === (shown !== null && !shown.leaving)
+          ? shown
+          : { leaving: !selects },
       );
       if (!selects) setLink(null);
     };
@@ -209,18 +212,16 @@ export default function SelectionToolbar({
         setLink(String(editor.getAttributes("link").href ?? ""));
     };
     const dom = editor.view.dom;
-    // In the capture phase, so that the selection that this press makes
-    // does not show the toolbar before the release.
-    dom.addEventListener("mousedown", onDown, true);
+    dom.addEventListener("pointerdown", onDown);
     dom.addEventListener("keydown", onKey);
-    document.addEventListener("mouseup", onUp);
+    document.addEventListener("pointerup", onUp);
     editor.on("selectionUpdate", update);
     editor.on("focus", update);
     editor.on("blur", onBlur);
     return () => {
-      dom.removeEventListener("mousedown", onDown, true);
+      dom.removeEventListener("pointerdown", onDown);
       dom.removeEventListener("keydown", onKey);
-      document.removeEventListener("mouseup", onUp);
+      document.removeEventListener("pointerup", onUp);
       editor.off("selectionUpdate", update);
       editor.off("focus", update);
       editor.off("blur", onBlur);
@@ -229,18 +230,17 @@ export default function SelectionToolbar({
 
   useLayoutEffect(() => {
     if (!shown || shown.leaving || !origin.current || !bar.current) return;
-    const from = origin.current.getBoundingClientRect();
-    const { from: head, to: tail } = editor.state.selection;
-    const start = editor.view.coordsAtPos(head);
-    const end = editor.view.coordsAtPos(tail, -1);
-    const top = Math.min(start.top, end.top) - from.top;
+    const start = editor.view.coordsAtPos(from);
+    const end = editor.view.coordsAtPos(to, -1);
     const middle =
       (Math.min(start.left, end.left) + Math.max(start.right, end.right)) / 2;
-    const left = middle - from.left - bar.current.offsetWidth / 2;
-    const rightmost = from.width - bar.current.offsetWidth;
-    bar.current.style.top = `${top - bar.current.offsetHeight - GAP_ABOVE_TEXT}px`;
-    bar.current.style.left = `${Math.max(0, Math.min(left, rightmost))}px`;
-  });
+    placeWithin(
+      origin.current,
+      bar.current,
+      middle - bar.current.offsetWidth / 2,
+      Math.min(start.top, end.top) - bar.current.offsetHeight - GAP_ABOVE_TEXT,
+    );
+  }, [editor, shown, link, from, to]);
 
   const setAddress = (address: string) => {
     const chain = editor.chain().focus().extendMarkRange("link");
@@ -248,53 +248,44 @@ export default function SelectionToolbar({
     else chain.unsetLink().run();
     setLink(null);
   };
+  const toggles = (tools: Toggle[]) =>
+    tools.map(({ schemaName, command, ...tool }) => (
+      <ToolButton
+        key={schemaName}
+        {...tool}
+        pressed={active.includes(schemaName)}
+        onPress={() => {
+          editor.chain().focus()[command]().run();
+        }}
+      />
+    ));
 
   return (
-    <div className="selection-toolbar-origin" ref={origin}>
+    <div className="floating-origin" ref={origin}>
       {shown ? (
         <div
-          className={`selection-toolbar${shown.leaving ? " leaving" : ""}`}
+          className={`selection-toolbar floating${shown.leaving ? " leaving" : ""}`}
           ref={bar}
           onAnimationEnd={({ target, currentTarget }) => {
             if (shown.leaving && target === currentTarget) setShown(null);
           }}
         >
           {link === null ? (
-            <TooltipProvider delay={TOOLTIP_DELAY}>
+            <TooltipProvider delay={TOOLTIP_DELAY_MS}>
               <ButtonGroup>
                 <ButtonGroup>
-                  {TOOLS.slice(0, 4).map((tool) => (
-                    <ToolButton
-                      key={tool.name}
-                      {...tool}
-                      pressed={state.active.includes(tool.name)}
-                      onPress={() => {
-                        tool.run(editor);
-                      }}
-                    />
-                  ))}
+                  {toggles(MARKS)}
                   <ToolButton
                     label="Link"
                     shortcut="Ctrl+K"
                     icon={Link}
-                    pressed={state.link}
+                    pressed={active.includes("link")}
                     onPress={() => {
                       setLink(String(editor.getAttributes("link").href ?? ""));
                     }}
                   />
                 </ButtonGroup>
-                <ButtonGroup>
-                  {TOOLS.slice(4).map((tool) => (
-                    <ToolButton
-                      key={tool.name}
-                      {...tool}
-                      pressed={state.active.includes(tool.name)}
-                      onPress={() => {
-                        tool.run(editor);
-                      }}
-                    />
-                  ))}
-                </ButtonGroup>
+                <ButtonGroup>{toggles(LISTS)}</ButtonGroup>
                 <ButtonGroup>
                   <ToolButton
                     label="Comment"
@@ -311,9 +302,9 @@ export default function SelectionToolbar({
               aria-label="Address of the link"
               placeholder="https://…"
               defaultValue={link}
-              // The field opens from a press of the reviewer.
-              // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus
+              ref={(field) => {
+                field?.focus();
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") setAddress(e.currentTarget.value);
                 if (e.key === "Escape") {

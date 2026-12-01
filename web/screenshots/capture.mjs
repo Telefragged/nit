@@ -411,21 +411,8 @@ const captures = [
       await page.locator(".document-editor").focus();
       await page.locator(".document-page p code").first().selectText();
       await page.keyboard.press("Control+Alt+m");
-      // The editor takes the focus in an effect, after the last mutation
-      // of its mount.
-      await page.evaluate(
-        () =>
-          new Promise((resolve) => {
-            const focused = () =>
-              document.activeElement?.matches(".floating-panel textarea");
-            const onFocus = () => {
-              if (!focused()) return;
-              document.removeEventListener("focusin", onFocus);
-              resolve();
-            };
-            document.addEventListener("focusin", onFocus);
-            onFocus();
-          }),
+      await untilDom(page, () =>
+        document.activeElement?.matches(".floating-panel textarea"),
       );
       await page.keyboard.type(
         "How does the store detect an earlier rotation?",

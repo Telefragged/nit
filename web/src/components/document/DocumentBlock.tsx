@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { Reference } from "../../api/document.gen";
 import type { CommentRange } from "../../api/types";
 import type { Block, RangeMark } from "../../lib/document";
@@ -38,8 +37,7 @@ function ReferenceView({
  * block, by line (`referencesByLine`). `id` identifies the block on the
  * page. `change` is the class suffix of a block that a diff adds or
  * removes. `marks` are ranges of the source to mark in the text, and
- * `marked` is the range that the open comment is on. `children` are the
- * controls of the block. */
+ * `marked` is the range that the open comment is on. */
 export default function DocumentBlock({
   block,
   references,
@@ -47,7 +45,6 @@ export default function DocumentBlock({
   change = "",
   marks,
   marked,
-  children,
 }: {
   block: Block;
   references: ReadonlyMap<number, Reference>;
@@ -55,14 +52,12 @@ export default function DocumentBlock({
   change?: string;
   marks?: readonly RangeMark[];
   marked?: CommentRange;
-  children?: ReactNode;
 }) {
   const reference = references.get(block.lines[0] - 1);
   return (
     <div
       className={`document-block${reference ? "" : " rendered-markdown"}${change}`}
     >
-      {children}
       {reference ? (
         <ReferenceView id={id} reference={reference} />
       ) : (

@@ -37,7 +37,7 @@ function intersects(range: Range, node: Node): boolean {
 }
 
 /** The element that `node` is, or the element that contains it. */
-const elementOf = (node: Node) =>
+export const elementOf = (node: Node) =>
   node instanceof Element ? node : node.parentElement;
 
 const cellOf = (node: Node): HTMLElement | null =>

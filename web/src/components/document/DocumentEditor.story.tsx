@@ -186,11 +186,9 @@ function Page({
           <DocumentEditor
             text={text}
             references={referencesByLine(text)}
-            comments={{
-              threads,
-              comment: () => undefined,
-              reply: () => undefined,
-            }}
+            threads={threads}
+            onComment={() => undefined}
+            onReply={() => undefined}
             onEdit={() => undefined}
           />
         </div>

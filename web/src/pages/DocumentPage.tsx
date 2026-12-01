@@ -4,9 +4,7 @@ import { useParams } from "react-router-dom";
 import { getDocument, sendDocument, uploadAttachment } from "../api/client";
 import type { Version } from "../api/document.gen";
 import DocumentDiff from "../components/document/DocumentDiff";
-import DocumentEditor, {
-  type DocumentComments,
-} from "../components/document/DocumentEditor";
+import DocumentEditor from "../components/document/DocumentEditor";
 import DocumentHistory from "../components/document/DocumentHistory";
 import SendBar from "../components/document/SendBar";
 import VersionList from "../components/document/VersionList";
@@ -88,10 +86,7 @@ export default function DocumentPage() {
         : { text: oldText, threads: threadsAt(shownVersion) },
     [shownVersion, oldText, threadsAt],
   );
-  const shown = useMemo(
-    () => old ?? (text === undefined ? null : { text, threads }),
-    [old, text, threads],
-  );
+  const shown = old ?? (text === undefined ? null : { text, threads });
   const [linked, setLinked] = useState<BlockLink | null>(null);
   const link = useMemo(() => ({ linked, onLink: setLinked }), [linked]);
   const showRange = useCallback(
@@ -110,21 +105,6 @@ export default function DocumentPage() {
       queryClient.setQueryData(["document", number], sent);
     },
   });
-  const comments: DocumentComments | null = useMemo(
-    () =>
-      shown && {
-        threads: shown.threads,
-        comment: (range, body) => comment(range, body, shownVersion),
-        reply,
-      },
-    [shown, comment, reply, shownVersion],
-  );
-  const onEdit = useCallback(
-    (text: string) => {
-      edit(() => text);
-    },
-    [edit],
-  );
   const upload = useMutation({
     mutationFn: async (file: File) => {
       const { hash } = await uploadAttachment(file);
@@ -169,16 +149,16 @@ export default function DocumentPage() {
         <DocumentLinkContext.Provider value={link}>
           {diff ? (
             <DocumentDiff lines={diff} />
-          ) : shown && comments ? (
-            <>
-              <DocumentEditor
-                text={shown.text}
-                references={references}
-                comments={comments}
-                onEdit={old ? undefined : onEdit}
-                onUpload={old ? undefined : upload.mutateAsync}
-              />
-            </>
+          ) : shown ? (
+            <DocumentEditor
+              text={shown.text}
+              references={references}
+              threads={shown.threads}
+              onComment={(range, body) => comment(range, body, shownVersion)}
+              onReply={reply}
+              onEdit={old ? undefined : edit}
+              onUpload={old ? undefined : upload.mutateAsync}
+            />
           ) : (
             <div className="skeleton" style={{ height: 260 }} />
           )}

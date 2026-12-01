@@ -25,3 +25,9 @@ window.ResizeObserver = class {
   unobserve = ignore;
   disconnect = ignore;
 };
+
+// jsdom has no layout, so a Range has no boxes. The rich text editor
+// measures the place of a position through a Range.
+Range.prototype.getClientRects = () =>
+  [new DOMRect()] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
