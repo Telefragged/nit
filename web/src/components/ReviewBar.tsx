@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   clearDecision,
   setDraftDecision,
@@ -37,6 +37,120 @@ function offered(abandoned: boolean): { decision: Decision; cls: string }[] {
       ];
 }
 
+/** The modal that drafts a decision on `change`, with its cover message.
+ * `submitError` is the failure of the last Submit, which shows in the
+ * modal. `onDrafted` runs after the draft decision changes, and
+ * `onClose` closes the modal. */
+function ReviewModal({
+  change,
+  stats,
+  submitError,
+  onDrafted,
+  onClose,
+}: {
+  change: ChangeDetail;
+  stats: ReactNode;
+  submitError: string | null;
+  onDrafted: () => void;
+  onClose: () => void;
+}) {
+  const draftDecision = change.draft_decision;
+  const abandoned = change.revisions.at(-1)?.status === "abandoned";
+  const [message, setMessage] = useState(draftDecision?.message ?? "");
+  const closeAfterDraft = () => {
+    onDrafted();
+    onClose();
+  };
+
+  // Draft a decision (does not publish); the reviewer sweeps the listed
+  // changes and submits when every one is decided.
+  const saveDraft = useMutation({
+    mutationFn: (decision: Decision) =>
+      setDraftDecision(change.id, { decision, message: message.trim() }),
+    onSuccess: closeAfterDraft,
+  });
+  const clear = useMutation({
+    mutationFn: () => clearDecision(change.id),
+    onSuccess: closeAfterDraft,
+  });
+  const busy = saveDraft.isPending || clear.isPending;
+  const error = saveDraft.error?.message ?? submitError;
+
+  // Closing discards only the typed cover message (after confirmation when it
+  // diverges from the draft) — the draft decision lives server-side.
+  const requestClose = () => {
+    if (busy) return;
+    const dirty = message.trim() !== (draftDecision?.message ?? "");
+    if (confirmDiscard(dirty, "cover message")) onClose();
+  };
+
+  return (
+    <Modal
+      title="Review"
+      aside={stats}
+      className="reply-modal w-140"
+      onDismiss={requestClose}
+      actions={
+        <>
+          <Button variant="ghost" onClick={requestClose} disabled={busy}>
+            Cancel
+          </Button>
+          {draftDecision ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                clear.mutate();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : null}
+          <span className="spacer" />
+          {offered(abandoned).map(({ decision, cls }) => {
+            const drafted = draftDecision?.decision === decision;
+            return (
+              <Button
+                key={decision}
+                // The drafted decision has the dashed outline of
+                // unsent work.
+                className={cn(cls, drafted && "border-dashed border-mark-text")}
+                aria-pressed={drafted}
+                disabled={saveDraft.isPending}
+                title={drafted ? "Currently drafted" : undefined}
+                onClick={() => {
+                  saveDraft.mutate(decision);
+                }}
+              >
+                {DECISION_LABEL[decision]}
+              </Button>
+            );
+          })}
+        </>
+      }
+    >
+      <div className="dim">
+        Your decision is a draft. Submit publishes the reviews of all listed
+        changes at once.
+      </div>
+      {error ? (
+        <div className="banner banner-error review-conflict">
+          <strong>action failed</strong>
+          <span className="banner-body">{error}</span>
+        </div>
+      ) : null}
+      <div className="editor">
+        <RichTextInput
+          value={message}
+          placeholder="Cover message (saved with your decision)…"
+          takesFocus
+          onChange={setMessage}
+        />
+      </div>
+    </Modal>
+  );
+}
+
 /**
  * Slim sticky bottom bar and the review modal it opens (`a`). The modal
  * drafts into the change's `draft_decision`; the bar's **Submit**
@@ -67,13 +181,9 @@ export default function ReviewBar({
   replyOpen: boolean;
   onReplyOpenChange: (open: boolean) => void;
 }) {
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
-
   const drafts = change.drafts.length;
   const draftDecision = change.draft_decision;
-  const abandoned = change.revisions.at(-1)?.status === "abandoned";
   const invalidate = () => {
     // The submit count reads every member's draft decision, so refresh all
     // loaded drafts overlays, not only this one (each is keyed ["drafts", id]).
@@ -81,81 +191,26 @@ export default function ReviewBar({
     void queryClient.invalidateQueries({ queryKey: ["drafts"] });
   };
 
-  // Draft a decision (does not publish); the reviewer sweeps the listed
-  // changes and submits when every one is decided.
-  const saveDraft = useMutation({
-    mutationFn: (decision: Decision) =>
-      setDraftDecision(change.id, { decision, message: message.trim() }),
-    onSuccess: () => {
-      setError(null);
-      onReplyOpenChange(false);
-      invalidate();
-    },
-    onError: (e) => {
-      setError(e instanceof Error ? e.message : String(e));
-    },
-  });
-
-  const clear = useMutation({
-    mutationFn: () => clearDecision(change.id),
-    onSuccess: () => {
-      setError(null);
-      onReplyOpenChange(false);
-      invalidate();
-    },
-  });
-
   // Publish every listed change's draft decision. Best-effort per change: a
-  // member skipped for a stale/terminal lifecycle comes back in `errors` and
-  // keeps the modal-equivalent banner.
+  // member skipped for a stale/terminal lifecycle comes back in `errors`.
   const submit = useMutation({
     mutationFn: () => {
       if (tag === undefined) throw new Error("the change carries no tag");
       return submitDecisions({ repo: change.repo_id, tag: [tag] });
     },
-    onSuccess: (result) => {
-      invalidate();
-      setError(
-        result.errors.length > 0
-          ? `${result.submitted} submitted; ${result.errors.length} skipped: ` +
-              result.errors.map((e) => e.message).join("; ")
-          : null,
-      );
-    },
-    onError: (e) => {
-      setError(e instanceof Error ? e.message : String(e));
-    },
+    onSuccess: invalidate,
   });
+  const skipped = submit.data?.errors ?? [];
+  const submitError =
+    submit.error?.message ??
+    (submit.data && skipped.length > 0
+      ? `${submit.data.submitted} submitted; ${skipped.length} skipped: ` +
+        skipped.map((e) => e.message).join("; ")
+      : null);
 
   // What gates the Submit button and its `s` shortcut alike.
   const canSubmit = drafted > 0 && !submit.isPending;
-
-  // Seed the cover message from the draft decision when the modal opens —
-  // adjust-during-render on the false→true edge (not an effect), so the draft
-  // text is in the field in the frame that mounts it, and no cascading render
-  // fires.
-  const [wasOpen, setWasOpen] = useState(false);
-  if (replyOpen !== wasOpen) {
-    setWasOpen(replyOpen);
-    if (replyOpen) {
-      setMessage(draftDecision?.message ?? "");
-      setError(null);
-    }
-  }
-
   useShortcut("s", canSubmit, submit.mutate);
-
-  const busy = saveDraft.isPending || clear.isPending;
-
-  // Closing discards only the typed cover message (after confirmation when it
-  // diverges from the draft) — the draft decision lives server-side.
-  const requestClose = () => {
-    if (busy) return;
-    const dirty = message.trim() !== (draftDecision?.message ?? "");
-    if (!confirmDiscard(dirty, "cover message")) return;
-    setError(null);
-    onReplyOpenChange(false);
-  };
 
   const stats = (
     <span className="counts review-stats">
@@ -208,72 +263,15 @@ export default function ReviewBar({
         </div>
       </div>
       {replyOpen ? (
-        <Modal
-          title="Review"
-          aside={stats}
-          className="reply-modal w-140"
-          onDismiss={requestClose}
-          actions={
-            <>
-              <Button variant="ghost" onClick={requestClose} disabled={busy}>
-                Cancel
-              </Button>
-              {draftDecision ? (
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    clear.mutate();
-                  }}
-                >
-                  Clear draft
-                </Button>
-              ) : null}
-              <span className="spacer" />
-              {offered(abandoned).map(({ decision, cls }) => {
-                const drafted = draftDecision?.decision === decision;
-                return (
-                  <Button
-                    key={decision}
-                    // The drafted decision has the dashed outline of
-                    // unsent work.
-                    className={cn(
-                      cls,
-                      drafted && "border-dashed border-mark-text",
-                    )}
-                    aria-pressed={drafted}
-                    disabled={saveDraft.isPending}
-                    title={drafted ? "Currently drafted" : undefined}
-                    onClick={() => {
-                      saveDraft.mutate(decision);
-                    }}
-                  >
-                    {DECISION_LABEL[decision]}
-                  </Button>
-                );
-              })}
-            </>
-          }
-        >
-          <div className="dim">
-            Your decision is a draft. Submit publishes the reviews of all listed
-            changes at once.
-          </div>
-          {error ? (
-            <div className="banner banner-error review-conflict">
-              <strong>action failed</strong>
-              <span className="banner-body">{error}</span>
-            </div>
-          ) : null}
-          <div className="editor">
-            <RichTextInput
-              value={message}
-              placeholder="Cover message (saved with your decision)…"
-              takesFocus
-              onChange={setMessage}
-            />
-          </div>
-        </Modal>
+        <ReviewModal
+          change={change}
+          stats={stats}
+          submitError={submitError}
+          onDrafted={invalidate}
+          onClose={() => {
+            onReplyOpenChange(false);
+          }}
+        />
       ) : null}
     </>
   );
