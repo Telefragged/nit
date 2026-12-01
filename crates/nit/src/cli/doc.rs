@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use nit_document::wire::{
     CreateDocument, DocumentList, DocumentNumber, DocumentQuery, DocumentSummary,
 };
-use nit_document::{Document, DocumentThread, Edit, ThreadAnchor, ThreadId, Version, Writer};
+use nit_document::{Document, DocumentThread, RunEdits, ThreadAnchor, ThreadId, Version, Writer};
 
 use super::client::{Client, ServerOpt, server_url};
 use super::comment::{CommentBody, read_body};
@@ -37,9 +37,10 @@ enum DocCmd {
     /// Print the Markdown text of a document on stdout, exactly as stored, and its version on stderr
     Show {
         document: DocumentNumber,
-        /// Print what changed after this version (`-` for all of it): the lines as a diff, then
-        /// the threads. Each hunk header contains the 0-based first line in the old and the new
-        /// text, and the writers of the hunk. The threads print as the comments of a review in
+        /// Print what changed after this version (`-` for all of it): the edits of each writer in
+        /// turn as a diff, then the threads. Each hunk header contains the 0-based first line in
+        /// the text before the edits of that turn and in the text after them, and the writer. The
+        /// threads print as the comments of a review in
         /// `nit log`, for each writer: the comments added after the version, with the text that
         /// the thread is on
         #[arg(long)]
@@ -307,28 +308,29 @@ pub(crate) fn render_threads(
     out
 }
 
-pub(crate) fn render_edits(edits: &[Edit]) -> String {
+pub(crate) fn render_edits(runs: &[RunEdits]) -> String {
     let mut out = String::new();
-    for edit in edits {
-        let by: Vec<&str> = edit.by.iter().map(|writer| writer.as_str()).collect();
-        writeln!(
-            out,
-            "@@ -{},{} +{},{} @@ by {}",
-            edit.old_line,
-            edit.removed.len(),
-            edit.new_line,
-            edit.added.len(),
-            by.join(", ")
-        )
-        .expect("a string accepts text");
-        let lines = edit
-            .removed
-            .iter()
-            .map(|line| ('-', line))
-            .chain(edit.added.iter().map(|line| ('+', line)));
-        for (sign, line) in lines {
-            let line = line.strip_suffix('\n').unwrap_or(line);
-            writeln!(out, "{sign}{line}").expect("a string accepts text");
+    for RunEdits { writer, edits } in runs {
+        for edit in edits {
+            writeln!(
+                out,
+                "@@ -{},{} +{},{} @@ by {}",
+                edit.old_line,
+                edit.removed.len(),
+                edit.new_line,
+                edit.added.len(),
+                writer.as_str()
+            )
+            .expect("a string accepts text");
+            let lines = edit
+                .removed
+                .iter()
+                .map(|line| ('-', line))
+                .chain(edit.added.iter().map(|line| ('+', line)));
+            for (sign, line) in lines {
+                let line = line.strip_suffix('\n').unwrap_or(line);
+                writeln!(out, "{sign}{line}").expect("a string accepts text");
+            }
         }
     }
     out

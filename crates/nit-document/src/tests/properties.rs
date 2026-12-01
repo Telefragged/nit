@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 
 use crate::tests::{applied, fork, spliced, sync, written};
-use crate::{Document, ReplaceError, SpliceError, Update, Writer, references};
+use crate::{Document, ReplaceError, RunEdits, SpliceError, Update, Writer, references};
 
 const REPLICAS: usize = 3;
 
@@ -80,12 +80,12 @@ fn pair(replicas: &mut [Document], from: usize, to: usize) -> (&Document, &mut D
 }
 
 fn edits_give_the_text(replica: &Document, version: &crate::Version) -> Result<(), TestCaseError> {
-    let edits = replica.edits_since(version).unwrap();
-    let then = replica.text_at(version).unwrap();
-    prop_assert_eq!(applied(&then, &edits), replica.text());
-    for edit in &edits {
-        prop_assert!(!edit.by.is_empty(), "{:?} has no writer", edit);
+    let mut text = replica.text_at(version).unwrap();
+    for run in replica.edits_since(version).unwrap() {
+        prop_assert!(!run.edits.is_empty(), "a run without an edit");
+        text = applied(&text, &run.edits);
     }
+    prop_assert_eq!(text, replica.text());
     Ok(())
 }
 
@@ -338,7 +338,49 @@ fn a_splice_after_the_text_changes_nothing() {
 }
 
 #[test]
-fn an_edit_has_the_writer_of_its_lines() {
+fn the_edits_since_a_version_are_those_of_each_run_after_it() {
+    let mut author = written("one\ntwo\n");
+    let version = author.version();
+    author
+        .editor(Writer::Author)
+        .replace("two", "two with a detail, and more")
+        .unwrap();
+    let mut reviewer = fork(&author, 2);
+    reviewer
+        .editor(Writer::Reviewer)
+        .replace(", and more", "")
+        .unwrap();
+    sync(&reviewer, &mut author);
+
+    let edit = |removed: &str, added: &str| crate::Edit {
+        old_line: 1,
+        removed: vec![removed.to_owned()],
+        new_line: 1,
+        added: vec![added.to_owned()],
+    };
+    let of_reviewer = RunEdits {
+        writer: Writer::Reviewer,
+        edits: vec![edit("two with a detail, and more\n", "two with a detail\n")],
+    };
+    assert_eq!(
+        author.edits_since(&version),
+        Ok(vec![
+            RunEdits {
+                writer: Writer::Author,
+                edits: vec![edit("two\n", "two with a detail, and more\n")],
+            },
+            of_reviewer.clone(),
+        ])
+    );
+    assert_eq!(
+        author.edits_since(&author.last_edit_by(Writer::Author)),
+        Ok(vec![of_reviewer])
+    );
+    assert_eq!(author.edits_since(&author.version()), Ok(vec![]));
+}
+
+#[test]
+fn concurrent_runs_after_a_version_each_have_their_edits() {
     let mut author = written("one\ntwo\nthree\n");
     let version = author.version();
     let mut reviewer = fork(&author, 2);
@@ -352,46 +394,22 @@ fn an_edit_has_the_writer_of_its_lines() {
         .unwrap();
     sync(&reviewer, &mut author);
 
-    let edits = author.edits_since(&version).unwrap();
+    let runs = author.edits_since(&version).unwrap();
     assert_eq!(author.text(), "one\n2\n");
-    assert_eq!(edits.len(), 1);
-    assert_eq!(edits[0].old_line, 1);
-    assert_eq!(edits[0].removed, ["two\n", "three\n"]);
-    assert_eq!(edits[0].added, ["2\n"]);
-    assert_eq!(edits[0].by, [Writer::Reviewer]);
-
-    let before = author.version();
-    author.editor(Writer::Author).replace("one\n", "").unwrap();
-    let edits = author.edits_since(&before).unwrap();
-    assert_eq!(edits.len(), 1);
-    assert_eq!(edits[0].by, [Writer::Author]);
-}
-
-#[test]
-fn the_edits_since_the_last_edit_of_the_author_are_of_the_reviewer() {
-    let mut author = written("one\ntwo\n");
-    let mut reviewer = fork(&author, 2);
-    reviewer
-        .editor(Writer::Reviewer)
-        .replace("two", "2")
-        .unwrap();
-    author.editor(Writer::Author).replace("one", "1").unwrap();
-    sync(&author, &mut reviewer);
-    reviewer
-        .editor(Writer::Reviewer)
-        .replace("2\n", "2\nthree\n")
-        .unwrap();
-    sync(&reviewer, &mut author);
-
-    let edits = author
-        .edits_since(&author.last_edit_by(Writer::Author))
-        .unwrap();
-    assert_eq!(edits.len(), 1);
-    assert_eq!(edits[0].old_line, 1);
-    assert_eq!(edits[0].removed, ["two\n"]);
-    assert_eq!(edits[0].added, ["2\n", "three\n"]);
-    assert_eq!(edits[0].by, [Writer::Reviewer]);
-    assert_eq!(author.last_edit_by(Writer::Reviewer), author.version());
+    let writers: Vec<Writer> = runs.iter().map(|run| run.writer).collect();
+    assert_eq!(writers.len(), 2);
+    assert!(writers.contains(&Writer::Author) && writers.contains(&Writer::Reviewer));
+    for run in runs {
+        let lines = match run.writer {
+            Writer::Author => (vec!["three\n".to_owned()], vec![]),
+            Writer::Reviewer => (vec!["two\n".to_owned()], vec!["2\n".to_owned()]),
+        };
+        assert_eq!(run.edits.len(), 1);
+        assert_eq!(
+            (run.edits[0].removed.clone(), run.edits[0].added.clone()),
+            lines
+        );
+    }
 }
 
 #[test]

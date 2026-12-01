@@ -234,7 +234,7 @@ fn show_since_prints_the_hunks_with_their_writers() {
     let (edits, version) = show(&server, &g, Some(&before));
     assert_eq!(
         edits,
-        "@@ -0,1 +0,1 @@ by author\n-One.\n+First.\n@@ -3,0 +3,1 @@ by reviewer\n+A question.\n"
+        "@@ -3,0 +3,1 @@ by reviewer\n+A question.\n@@ -0,1 +0,1 @@ by author\n-One.\n+First.\n"
     );
     assert_ne!(version, before);
     assert_eq!(show(&server, &g, Some(&version)).0, "");

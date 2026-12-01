@@ -418,7 +418,7 @@ impl Followed for DocumentFollower {
         let edits: Vec<_> = replica
             .edits_since(&since)?
             .into_iter()
-            .filter(|edit| edit.by.contains(&Writer::Reviewer))
+            .filter(|run| run.writer == Writer::Reviewer)
             .collect();
         let threads = replica.threads_since(&since, Writer::Reviewer)?;
         let message = (!edits.is_empty() || !threads.is_empty()).then(|| {

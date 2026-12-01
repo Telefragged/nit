@@ -15,8 +15,8 @@
 //! **Run** — one version in the history of a document: a sequence of
 //! edits by one writer ([`Run`]).
 //!
-//! **Edit** — the lines that differ between two versions of the text,
-//! with the writers that changed them ([`Edit`]).
+//! **Edit** — the lines that differ between two versions of the text
+//! ([`Edit`]).
 
 mod document;
 #[cfg(all(test, feature = "ts"))]
@@ -28,8 +28,8 @@ pub mod wire;
 
 pub use document::{
     Document, DocumentThread, Edit, Editor, LoadError, MergeError, PlacedThread, ReplaceError, Run,
-    SpliceError, TextPosition, TextRange, ThreadAnchor, ThreadError, ThreadId, ThreadIdError,
-    UnknownVersion, Update, Version, VersionError,
+    RunEdits, SpliceError, TextPosition, TextRange, ThreadAnchor, ThreadError, ThreadId,
+    ThreadIdError, UnknownVersion, Update, Version, VersionError,
 };
 pub use nit_types::domain::Writer;
 pub use reference::{
