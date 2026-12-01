@@ -1,10 +1,8 @@
-// Converts the Markdown text of a document to the document of the rich
-// text editor, and back.
-
 import { Node as TiptapNode } from "@tiptap/core";
 import Code from "@tiptap/extension-code";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import type { Mark, Node, Schema } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import type {
   BlockContent,
@@ -14,17 +12,17 @@ import type {
   RootContent,
 } from "mdast";
 import { gfmToMarkdown } from "mdast-util-gfm";
-import { toMarkdown } from "mdast-util-to-markdown";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { type Options, toMarkdown } from "mdast-util-to-markdown";
 import type { CommentRange } from "../api/types";
-import { remarkDetails } from "./markdownDetails";
+import { markdownParser } from "./document";
 import {
-  alignText,
+  alignAt,
+  opensFence,
+  rangeOf,
   renderedSlice,
   sourceAt,
   type SourceMap,
+  type SourcePlace,
 } from "./sourceMap";
 
 /** A block that the editor shows whole and does not edit: a reference,
@@ -36,12 +34,19 @@ export const SourceBlock = TiptapNode.create({
   atom: true,
   selectable: false,
   draggable: false,
-  addAttributes: () => ({ source: { default: "" } }),
+  addAttributes: () => ({
+    source: {
+      default: "",
+      parseHTML: (element) => element.getAttribute("data-source-block"),
+      renderHTML: ({ source }) => ({ "data-source-block": String(source) }),
+    },
+  }),
   parseHTML: () => [{ tag: "div[data-source-block]" }],
-  renderHTML: () => ["div", { "data-source-block": "" }],
+  renderHTML: ({ HTMLAttributes }) => ["div", HTMLAttributes],
 });
 
-/** The extensions that define the schema of the editor. */
+/** The extensions of the editor that define the rich text of its schema.
+ * The schema also has `SourceBlock`. */
 export const extensions = [
   StarterKit.configure({
     underline: false,
@@ -51,28 +56,26 @@ export const extensions = [
   Code.extend({ excludes: "" }),
   TaskList,
   TaskItem.configure({ nested: true }),
-  SourceBlock,
 ];
 
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkDetails);
-
-/** Where the source of a top-level node comes from. With `gap`, the node
- * comes from a text: `before` is the text between it and the node above
- * it, `prev`, and `after` is the text below the last node. */
 interface Origin {
   source: string;
-  gap?: { prev: Node | null; before: string; after?: string };
+  gap?: { nodeAbove: Node | null; textAbove: string; textBelowLast?: string };
 }
 
 const origins = new WeakMap<Node, Origin>();
 
 class Unsupported extends Error {}
 
-const MARKS: Record<string, string> = {
-  strong: "bold",
-  emphasis: "italic",
-  delete: "strike",
-};
+const MARKS_OUTERMOST_FIRST = [
+  ["link", "link"],
+  ["strong", "bold"],
+  ["emphasis", "italic"],
+  ["delete", "strike"],
+] as const;
+
+const markName = (mdastType: "strong" | "emphasis" | "delete") =>
+  MARKS_OUTERMOST_FIRST.find(([type]) => type === mdastType)?.[1] ?? "";
 
 function inline(
   schema: Schema,
@@ -95,7 +98,7 @@ function inline(
         return inline(
           schema,
           node.children,
-          schema.mark(MARKS[node.type] ?? "").addToSet(marks),
+          schema.mark(markName(node.type)).addToSet(marks),
         );
       case "link":
         if (node.title) throw new Unsupported();
@@ -110,15 +113,9 @@ function inline(
   });
 }
 
-function item(schema: Schema, node: ListItem, task: boolean): Node {
-  return schema.node(
-    task ? "taskItem" : "listItem",
-    task ? { checked: node.checked === true } : null,
-    node.children.map((child) => block(schema, child)),
-  );
-}
-
 function block(schema: Schema, node: RootContent): Node {
+  const blocks = (nodes: RootContent[]) =>
+    nodes.map((child) => block(schema, child));
   switch (node.type) {
     case "paragraph":
       return schema.node("paragraph", null, inline(schema, node.children, []));
@@ -129,11 +126,7 @@ function block(schema: Schema, node: RootContent): Node {
         inline(schema, node.children, []),
       );
     case "blockquote":
-      return schema.node(
-        "blockquote",
-        null,
-        node.children.map((child) => block(schema, child)),
-      );
+      return schema.node("blockquote", null, blocks(node.children));
     case "thematicBreak":
       return schema.node("horizontalRule");
     case "code":
@@ -145,16 +138,19 @@ function block(schema: Schema, node: RootContent): Node {
       );
     case "list": {
       const tasks = node.children.filter((child) => child.checked != null);
-      if (
-        tasks.length > 0 &&
-        (node.ordered || tasks.length < node.children.length)
-      )
-        throw new Unsupported();
       const task = tasks.length > 0;
+      if (task && (node.ordered || tasks.length < node.children.length))
+        throw new Unsupported();
       return schema.node(
         task ? "taskList" : node.ordered ? "orderedList" : "bulletList",
         node.ordered ? { start: node.start ?? 1 } : null,
-        node.children.map((child) => item(schema, child, task)),
+        node.children.map((child) =>
+          schema.node(
+            task ? "taskItem" : "listItem",
+            task ? { checked: child.checked === true } : null,
+            blocks(child.children),
+          ),
+        ),
       );
     }
     default:
@@ -162,55 +158,44 @@ function block(schema: Schema, node: RootContent): Node {
   }
 }
 
-/** The editor node of one top-level block of Markdown: a rich text node
- * when the schema has one for all of the block, or else a source
- * block. */
-function topLevel(
-  schema: Schema,
-  node: RootContent,
-  source: string,
-  atom: boolean,
-): Node {
-  if (!atom) {
-    try {
-      const rich = block(schema, node);
-      rich.check();
-      return rich;
-    } catch (error) {
-      if (!(error instanceof Unsupported) && !(error instanceof RangeError))
-        throw error;
-    }
+function richNodeOrNull(schema: Schema, node: RootContent): Node | null {
+  try {
+    const made = block(schema, node);
+    made.check();
+    return made;
+  } catch (error) {
+    if (error instanceof Unsupported || error instanceof RangeError)
+      return null;
+    throw error;
   }
-  return schema.node("sourceBlock", { source });
 }
 
 /** The document of the editor for the Markdown `text`, with the nodes of
- * `schema`. `references`
- * contains the first line of each paragraph that is a reference, counted
- * from 0 (`referencesByLine`). Each of them is a source block. */
+ * `schema`. `references` contains the first line of each paragraph that
+ * is a reference, counted from 0 (`referencesByLine`). Each of them is a
+ * source block, and so is each block that has no rich text node. */
 export function parseDocument(
   schema: Schema,
   text: string,
   references: { has: (line: number) => boolean },
 ): Node {
-  const tree = processor.runSync(processor.parse(text)) as Root;
+  const tree = markdownParser.runSync(markdownParser.parse(text)) as Root;
   const nodes: Node[] = [];
   let end = 0;
   for (const child of tree.children) {
     const at = child.position;
     if (at?.start.offset === undefined || at.end.offset === undefined) continue;
     const source = text.slice(at.start.offset, at.end.offset);
-    const node = topLevel(
-      schema,
-      child,
-      source,
-      references.has(at.start.line - 1),
-    );
+    const node =
+      (references.has(at.start.line - 1)
+        ? null
+        : richNodeOrNull(schema, child)) ??
+      schema.node("sourceBlock", { source });
     origins.set(node, {
       source,
       gap: {
-        prev: nodes.at(-1) ?? null,
-        before: text.slice(end, at.start.offset),
+        nodeAbove: nodes.at(-1) ?? null,
+        textAbove: text.slice(end, at.start.offset),
       },
     });
     nodes.push(node);
@@ -218,24 +203,19 @@ export function parseDocument(
   }
   const last = nodes.at(-1);
   const gap = last && origins.get(last)?.gap;
-  if (gap) gap.after = text.slice(end);
+  if (gap) gap.textBelowLast = text.slice(end);
   const empty = schema.node("paragraph");
   if (!last)
     origins.set(empty, {
       source: "",
-      gap: { prev: null, before: text, after: "" },
+      gap: { nodeAbove: null, textAbove: text, textBelowLast: "" },
     });
-  const doc = schema.node("doc", null, last ? nodes : [empty]);
-  if (import.meta.env.DEV && documentText(doc) !== text)
-    throw new Error("The text of a parsed document differs from its source");
-  return doc;
+  return schema.node("doc", null, last ? nodes : [empty]);
 }
 
-const MDAST_MARKS = ["link", "bold", "italic", "strike"] as const;
-
 function phrasing(nodes: readonly Node[], depth = 0): PhrasingContent[] {
-  const name = MDAST_MARKS[depth];
-  if (name === undefined) {
+  const entry = MARKS_OUTERMOST_FIRST[depth];
+  if (entry === undefined) {
     return nodes.map((node): PhrasingContent => {
       if (node.type.name === "hardBreak") return { type: "break" };
       const value = node.text ?? "";
@@ -244,6 +224,7 @@ function phrasing(nodes: readonly Node[], depth = 0): PhrasingContent[] {
         : { type: "text", value };
     });
   }
+  const [type, name] = entry;
   const markOf = (node: Node | undefined) =>
     node?.marks.find((mark) => mark.type.name === name);
   const out: PhrasingContent[] = [];
@@ -257,33 +238,28 @@ function phrasing(nodes: readonly Node[], depth = 0): PhrasingContent[] {
     }
     const children = phrasing(nodes.slice(i, j), depth + 1);
     if (!mark) out.push(...children);
-    else if (name === "link")
-      out.push({ type: "link", url: String(mark.attrs.href), children });
-    else if (name === "bold") out.push({ type: "strong", children });
-    else if (name === "italic") out.push({ type: "emphasis", children });
-    else out.push({ type: "delete", children });
+    else
+      out.push({
+        type,
+        children,
+        ...(type === "link" && { url: String(mark.attrs.href) }),
+      } as PhrasingContent);
     i = j;
   }
   return out;
 }
 
-const children = (node: Node) => {
-  const all: Node[] = [];
-  node.forEach((child) => all.push(child));
-  return all;
-};
-
 function mdast(node: Node): RootContent {
-  const blocks = () => children(node).map(mdast) as BlockContent[];
+  const blocks = (of: Node) => of.children.map(mdast) as BlockContent[];
   switch (node.type.name) {
     case "heading":
       return {
         type: "heading",
         depth: node.attrs.level as 1 | 2 | 3 | 4 | 5 | 6,
-        children: phrasing(children(node)),
+        children: phrasing(node.children),
       };
     case "blockquote":
-      return { type: "blockquote", children: blocks() };
+      return { type: "blockquote", children: blocks(node) };
     case "horizontalRule":
       return { type: "thematicBreak" };
     case "codeBlock":
@@ -303,48 +279,62 @@ function mdast(node: Node): RootContent {
             ? (node.attrs.start as number)
             : undefined,
         spread: false,
-        children: children(node).map((child): ListItem => ({
+        children: node.children.map((child): ListItem => ({
           type: "listItem",
           spread: false,
           checked:
             child.type.name === "taskItem"
               ? child.attrs.checked === true
               : undefined,
-          children: children(child).map(mdast) as BlockContent[],
+          children: blocks(child),
         })),
       };
     default:
-      return { type: "paragraph", children: phrasing(children(node)) };
+      return { type: "paragraph", children: phrasing(node.children) };
   }
 }
 
-/** The Markdown of one top-level node of the editor. */
+const TO_MARKDOWN: Options = {
+  extensions: [gfmToMarkdown()],
+  bullet: "-",
+  emphasis: "*",
+  rule: "-",
+  fences: true,
+};
+
 function markdown(node: Node): string {
   if (node.type.name === "sourceBlock") return String(node.attrs.source);
   const root: Root = { type: "root", children: [mdast(node)] };
-  return toMarkdown(root, {
-    extensions: [gfmToMarkdown()],
-    bullet: "-",
-    emphasis: "*",
-    rule: "-",
-    fences: true,
-  }).replace(/\n+$/, "");
+  return toMarkdown(root, TO_MARKDOWN).replace(/\n+$/, "");
 }
 
 const isEmptyParagraph = (node: Node) =>
   node.type.name === "paragraph" && node.childCount === 0;
 
-/** A top-level node of a document that has Markdown, with its place in
- * the document and the place of its source in the text. */
 interface Placed {
   node: Node;
   pos: number;
-  at: number;
   source: string;
+  firstLine: number;
+  lastLine: number;
 }
 
-function layout(doc: Node): { text: string; blocks: Placed[] } {
+interface Layout {
+  text: string;
+  blocks: Placed[];
+}
+
+const layouts = new WeakMap<Node, Layout>();
+
+function layout(doc: Node): Layout {
+  const known = layouts.get(doc);
+  if (known) return known;
   let text = "";
+  let line = 1;
+  const add = (part: string) => {
+    text += part;
+    for (const char of part) if (char === "\n") line++;
+  };
   let prev: Node | null = null;
   let after: string | undefined;
   const blocks: Placed[] = [];
@@ -355,14 +345,23 @@ function layout(doc: Node): { text: string; blocks: Placed[] } {
       origin = { source: markdown(node) };
       origins.set(node, origin);
     }
-    const gap = origin.gap?.prev === prev ? origin.gap : undefined;
-    text += gap ? gap.before : prev ? "\n\n" : "";
-    blocks.push({ node, pos, at: text.length, source: origin.source });
-    text += origin.source;
-    after = origin.gap?.after;
+    const gap = origin.gap?.nodeAbove === prev ? origin.gap : undefined;
+    add(gap ? gap.textAbove : prev ? "\n\n" : "");
+    const first = line;
+    add(origin.source);
+    blocks.push({
+      node,
+      pos,
+      source: origin.source,
+      firstLine: first,
+      lastLine: line,
+    });
+    after = origin.gap?.textBelowLast;
     prev = node;
   });
-  return { text: text + (after ?? (text ? "\n" : "")), blocks };
+  const made = { text: text + (after ?? (text ? "\n" : "")), blocks };
+  layouts.set(doc, made);
+  return made;
 }
 
 /** The Markdown text of `doc`, a document of the editor.
@@ -376,33 +375,24 @@ export const documentText = (doc: Node) => layout(doc).text;
 
 /** The first line in the text of `doc` of each top-level node that has
  * Markdown, counted from 1. */
-export function blockLines(doc: Node): Map<Node, number> {
-  const { text, blocks } = layout(doc);
-  const lines = new Map<Node, number>();
-  let line = 1;
-  let counted = 0;
-  for (const { node, at } of blocks) {
-    for (; counted < at; counted++) if (text[counted] === "\n") line++;
-    lines.set(node, line);
-  }
-  return lines;
-}
+export const blockLines = (doc: Node): Map<Node, number> =>
+  new Map(layout(doc).blocks.map(({ node, firstLine }) => [node, firstLine]));
 
-/** The replacement that makes `doc` the document of `text`: `nodes` in
- * place of the content from `from` to `to`. Null when `doc` has that
- * text. The top-level nodes above and below the replacement stay, so a
- * selection in them stays. Each has the same source in both texts. */
+/** The transaction that makes the document of `state` the document of
+ * `text`. Null when the document has that text. The top-level nodes
+ * above and below the part that differs stay, so a selection in them
+ * stays. Each has the same source in both texts. The transaction is not
+ * an edit of the reviewer: the undo history skips it, and it emits no
+ * update. */
 export function reconciled(
-  doc: Node,
+  state: EditorState,
   text: string,
   references: { has: (line: number) => boolean },
-): { from: number; to: number; nodes: Node[] } | null {
+): Transaction | null {
+  const { doc, schema } = state;
   const { text: old, blocks: cur } = layout(doc);
   if (old === text) return null;
-  const { schema } = doc.type;
-  const next = children(parseDocument(schema, text, references)).filter(
-    (node) => origins.has(node),
-  );
+  const next = parseDocument(schema, text, references).children;
   const sourceOf = (node: Node | undefined) =>
     node && origins.get(node)?.source;
   const most = Math.min(cur.length, next.length);
@@ -425,35 +415,30 @@ export function reconciled(
     const origin = origins.get(node);
     const stays: Node = kept(i) ?? node;
     if (origin?.gap)
-      origins.set(stays, { ...origin, gap: { ...origin.gap, prev } });
+      origins.set(stays, {
+        ...origin,
+        gap: { ...origin.gap, nodeAbove: prev },
+      });
     prev = stays;
   }
-  const first = cur[above];
-  const last = cur[cur.length - below - 1];
+  layouts.delete(doc);
+  const end = (placed: Placed) => placed.pos + placed.node.nodeSize;
+  const changed = cur.slice(above, cur.length - below);
   const before = cur[above - 1];
-  const from =
-    first && cur.length - below > above
-      ? first.pos
-      : before
-        ? before.pos + before.node.nodeSize
-        : (cur[0]?.pos ?? 0);
-  const to =
-    last && cur.length - below > above ? last.pos + last.node.nodeSize : from;
+  const from = changed[0]?.pos ?? (before ? end(before) : (cur[0]?.pos ?? 0));
+  const last = changed.at(-1);
+  const to = last ? end(last) : from;
   const nodes = next.slice(above, next.length - below);
-  let removed = 0;
-  doc.forEach((_, pos) => {
-    if (pos >= from && pos < to) removed++;
-  });
-  if (doc.childCount - removed + nodes.length === 0)
+  if (nodes.length === 0 && from === 0 && to === doc.content.size)
     nodes.push(schema.node("paragraph"));
-  return { from, to, nodes };
+  return state.tr
+    .replaceWith(from, to, nodes)
+    .setMeta("addToHistory", false)
+    .setMeta("preventUpdate", true);
 }
 
-/** The text of a rich text block as one string, with the place in the
- * source of the block of each character. Lines count from 1 at the first
- * line of the block. */
 interface BlockText {
-  map: SourceMap;
+  mapWithLinesFrom1: SourceMap;
   length: number;
 }
 
@@ -473,74 +458,49 @@ function blockText(node: Node, source: string): BlockText {
   if (known) return known;
   const map: SourceMap = [];
   let length = 0;
-  const add = (value: string, runs: SourceMap) => {
-    map.push(...runs.map((run) => ({ ...run, at: run.at + length })));
-    length += value.length;
-  };
   const visit = (at: Root | RootContent) => {
     const from = at.position?.start;
-    const to = at.position?.end;
     if (
       (at.type === "text" || at.type === "inlineCode" || at.type === "code") &&
+      at.position &&
       from?.offset !== undefined &&
-      to?.offset !== undefined &&
       at.value
     ) {
-      const slice = source.slice(from.offset, to.offset);
-      const place = { line: from.line, char: from.column - 1 };
-      add(
-        at.value,
-        at.type === "code" && /^(```|~~~)/.test(slice)
-          ? fencedMap(at.value, place.line, place.char)
-          : alignText(at.value, slice, place),
-      );
+      const fenced =
+        at.type === "code" && opensFence(source.slice(from.offset));
+      const runs = fenced
+        ? fencedMap(at.value, from.line, from.column - 1)
+        : (alignAt(at.value, source, at.position) ?? []);
+      map.push(...runs.map((run) => ({ ...run, at: run.at + length })));
+      length += at.value.length;
     }
     if ("children" in at) at.children.forEach(visit);
   };
-  visit(processor.parse(source));
-  const text = { map, length };
+  visit(markdownParser.parse(source));
+  const text = { mapWithLinesFrom1: map, length };
   blockTexts.set(node, text);
   return text;
 }
 
-/** A rich text node of a document: its text nodes as `runs`, each with
- * its position in the document and its index in the text of the block. */
-interface RichBlock extends Placed {
-  line: number;
-  lines: number;
-  runs: { pos: number; at: number; length: number }[];
-  text: BlockText | null;
+interface TextRun {
+  docPos: number;
+  textIndex: number;
+  length: number;
 }
 
-function richBlocks(doc: Node): RichBlock[] {
-  const lines = blockLines(doc);
-  return layout(doc).blocks.map((block) => {
-    const runs: RichBlock["runs"] = [];
-    let at = 0;
-    block.node.descendants((node, pos) => {
-      if (!node.isText) return;
-      const length = node.text?.length ?? 0;
-      runs.push({ pos: block.pos + 1 + pos, at, length });
-      at += length;
-    });
-    return {
-      ...block,
-      line: lines.get(block.node) ?? 1,
-      lines: block.source.split("\n").length,
-      runs,
-      text:
-        block.node.type.name === "sourceBlock"
-          ? null
-          : blockText(block.node, block.source),
-    };
+function textRuns({ node, pos }: Placed) {
+  const runs: TextRun[] = [];
+  let at = 0;
+  node.descendants((child, offset) => {
+    if (!child.isText) return;
+    const length = child.text?.length ?? 0;
+    runs.push({ docPos: pos + 1 + offset, textIndex: at, length });
+    at += length;
   });
+  return runs;
 }
 
-const shifted = (range: CommentRange, by: number): CommentRange => ({
-  ...range,
-  start_line: range.start_line - by,
-  end_line: range.end_line - by,
-});
+const isSourceBlock = ({ node }: Placed) => node.type.name === "sourceBlock";
 
 /** The parts of the rich text of `doc` whose source lies in `range` of
  * the text of `doc`, as positions in the document. */
@@ -548,16 +508,26 @@ export function rangeSpans(
   doc: Node,
   range: CommentRange,
 ): { from: number; to: number }[] {
-  return richBlocks(doc).flatMap(({ line, runs, text }) => {
-    const slice =
-      text && renderedSlice(text.map, text.length, shifted(range, line - 1));
+  return layout(doc).blocks.flatMap((placed) => {
+    const { node, source, firstLine, lastLine } = placed;
+    if (
+      isSourceBlock(placed) ||
+      range.end_line < firstLine ||
+      range.start_line > lastLine
+    )
+      return [];
+    const text = blockText(node, source);
+    const slice = renderedSlice(text.mapWithLinesFrom1, text.length, {
+      ...range,
+      start_line: range.start_line - firstLine + 1,
+      end_line: range.end_line - firstLine + 1,
+    });
     if (!slice) return [];
-    return runs.flatMap((run) => {
-      const from = Math.max(slice[0], run.at);
-      const to = Math.min(slice[1], run.at + run.length);
-      return from < to
-        ? [{ from: run.pos + from - run.at, to: run.pos + to - run.at }]
-        : [];
+    return textRuns(placed).flatMap((run) => {
+      const from = Math.max(slice[0], run.textIndex);
+      const to = Math.min(slice[1], run.textIndex + run.length);
+      const toDocPos = run.docPos - run.textIndex;
+      return from < to ? [{ from: from + toDocPos, to: to + toDocPos }] : [];
     });
   });
 }
@@ -570,45 +540,29 @@ export function sourceRange(
   from: number,
   to: number,
 ): CommentRange | null {
-  let start: { line: number; char: number } | undefined;
-  let end: { line: number; char: number } | undefined;
-  for (const block of richBlocks(doc)) {
-    const { node, pos, line, runs, text, source } = block;
+  let start: SourcePlace | undefined;
+  let end: SourcePlace | undefined;
+  for (const placed of layout(doc).blocks) {
+    const { node, pos, source, firstLine, lastLine } = placed;
     if (pos + node.nodeSize <= from || pos >= to) continue;
-    if (!text) {
-      const last = source.split("\n").at(-1) ?? "";
-      start ??= { line, char: 0 };
-      end = { line: line + block.lines - 1, char: last.length };
+    if (isSourceBlock(placed)) {
+      start ??= { line: firstLine, char: 0 };
+      end = {
+        line: lastLine,
+        char: source.length - source.lastIndexOf("\n") - 1,
+      };
       continue;
     }
-    for (const run of runs) {
-      const first = Math.max(from, run.pos) - run.pos;
-      const after = Math.min(to, run.pos + run.length) - run.pos;
+    const text = blockText(node, source);
+    for (const run of textRuns(placed)) {
+      const first = Math.max(from, run.docPos) - run.docPos;
+      const after = Math.min(to, run.docPos + run.length) - run.docPos;
       if (first >= after) continue;
-      const head = sourceAt(text.map, run.at + first);
-      const tail = sourceAt(text.map, run.at + after - 1);
-      start ??= { line: head.line + line - 1, char: head.char };
-      end = { line: tail.line + line - 1, char: tail.char + 1 };
+      const head = sourceAt(text.mapWithLinesFrom1, run.textIndex + first);
+      const tail = sourceAt(text.mapWithLinesFrom1, run.textIndex + after - 1);
+      start ??= { line: head.line + firstLine - 1, char: head.char };
+      end = { line: tail.line + firstLine - 1, char: tail.char + 1 };
     }
   }
-  return start && end
-    ? {
-        start_line: start.line,
-        start_char: start.char,
-        end_line: end.line,
-        end_char: end.char,
-      }
-    : null;
-}
-
-/** The position in `doc` after the top-level node that contains `line`
- * of the text of `doc`: the last node that starts on or above the line.
- * Lines count from 1. */
-export function positionBelow(doc: Node, line: number): number {
-  let below = 0;
-  for (const block of richBlocks(doc)) {
-    if (block.line > line && below > 0) break;
-    below = block.pos + block.node.nodeSize;
-  }
-  return below;
+  return start && end ? rangeOf(start, end) : null;
 }

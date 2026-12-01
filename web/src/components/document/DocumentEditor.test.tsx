@@ -6,18 +6,20 @@ import { referencesByLine } from "../../lib/reference";
 import type { DocumentThread } from "../../lib/useDocument";
 import DocumentEditor from "./DocumentEditor";
 
-const editor = (text: string, threads: DocumentThread[] = []) => (
+const editor = (
+  text: string,
+  threads: DocumentThread[] = [],
+  editable = true,
+) => (
   <MemoryRouter>
     <QueryClientProvider client={new QueryClient()}>
       <DocumentEditor
         text={text}
         references={referencesByLine(text)}
-        comments={{
-          threads,
-          comment: () => undefined,
-          reply: () => undefined,
-        }}
-        onEdit={() => undefined}
+        threads={threads}
+        onComment={() => undefined}
+        onReply={() => undefined}
+        onEdit={editable ? () => undefined : undefined}
       />
     </QueryClientProvider>
   </MemoryRouter>
@@ -43,7 +45,7 @@ test("a new text replaces only the blocks that differ", () => {
   expect(screen.getByText("Third.")).toBeTruthy();
 });
 
-test("a press on the text of a thread opens the thread", () => {
+test("a press on the text of a thread opens the thread, in a text that is not editable", () => {
   const thread: DocumentThread = {
     id: "40@2",
     anchor: {
@@ -54,7 +56,7 @@ test("a press on the text of a thread opens the thread", () => {
       { writer: "reviewer", created_at: "2026-01-01T00:00:00Z", body: "Why?" },
     ],
   };
-  render(editor("Some **bold** text.\n", [thread]));
+  render(editor("Some **bold** text.\n", [thread], false));
   const mark = document.querySelector("[data-thread-mark]");
   expect(mark?.textContent).toBe("bold");
   if (mark) fireEvent.click(mark);

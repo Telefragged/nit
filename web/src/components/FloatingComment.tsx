@@ -5,19 +5,22 @@ import {
   useRef,
   useState,
 } from "react";
-import FloatingPanel from "./diff/FloatingPanel";
+import { placeWithin } from "../lib/place";
 
 const GAP_BELOW_TEXT = 6;
 
+/** The panel of a comment, below the text that the comment is on.
+ * `rects` returns the boxes of that text in the viewport. The panel
+ * fades in. With `leaving`, it fades out, and then calls `onLeft`. */
 export default function FloatingComment({
+  rects,
   leaving,
   onLeft,
-  onPressOutside,
   children,
 }: {
+  rects: () => DOMRect[];
   leaving: boolean;
   onLeft: () => void;
-  onPressOutside: (press: MouseEvent) => void;
   children: ReactNode;
 }) {
   const origin = useRef<HTMLDivElement>(null);
@@ -28,34 +31,27 @@ export default function FloatingComment({
     setPlaced(element !== null);
   }, []);
   useLayoutEffect(() => {
-    if (leaving) return;
-    const from = origin.current?.getBoundingClientRect();
-    const texts = [
-      ...(origin.current?.parentElement?.querySelectorAll(
-        ".comment-range-active",
-      ) ?? []),
-    ].map((text) => text.getBoundingClientRect());
-    if (!place.current || !from) return;
+    if (leaving || !origin.current || !place.current) return;
+    const texts = rects();
     place.current.hidden = texts.length === 0;
-    const left = Math.min(...texts.map((text) => text.left)) - from.left;
-    const top = Math.max(...texts.map((text) => text.bottom)) - from.top;
-    const rightmost = from.width - place.current.offsetWidth;
-    place.current.style.top = `${top + GAP_BELOW_TEXT}px`;
-    place.current.style.left = `${Math.max(0, Math.min(left, rightmost))}px`;
+    placeWithin(
+      origin.current,
+      place.current,
+      Math.min(...texts.map((text) => text.left)),
+      Math.max(...texts.map((text) => text.bottom)) + GAP_BELOW_TEXT,
+    );
   });
   return (
-    <div className="floating-comment-origin" ref={attach}>
+    <div className="floating-origin" ref={attach}>
       <div
-        className={`place-panel${leaving ? " leaving" : ""}`}
+        className={`place-panel floating${leaving ? " leaving" : ""}`}
         ref={place}
         hidden
         onAnimationEnd={({ target, currentTarget }) => {
           if (leaving && target === currentTarget) onLeft();
         }}
       >
-        <FloatingPanel onPressOutside={onPressOutside}>
-          {placed ? children : null}
-        </FloatingPanel>
+        <aside className="floating-panel">{placed ? children : null}</aside>
       </div>
     </div>
   );

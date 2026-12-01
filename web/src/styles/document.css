@@ -1,5 +1,4 @@
 .document-block {
-  position: relative;
   margin-bottom: 14px;
 }
 
@@ -92,10 +91,18 @@
   }
 }
 
-.floating-comment-origin,
-.selection-toolbar-origin {
+.floating-origin {
   position: relative;
   height: 0;
+}
+
+.floating {
+  animation: panel-in 120ms ease-out;
+}
+
+.floating.leaving {
+  animation: panel-out 120ms ease-in forwards;
+  pointer-events: none;
 }
 
 .selection-toolbar {
@@ -106,12 +113,6 @@
   border-radius: 8px;
   background: var(--color-card);
   box-shadow: var(--shadow-overlay);
-  animation: panel-in 120ms ease-out;
-}
-
-.selection-toolbar.leaving {
-  animation: panel-out 120ms ease-in forwards;
-  pointer-events: none;
 }
 
 .link-address {
@@ -123,15 +124,6 @@
   background: var(--color-background);
   font-size: 13px;
   color: var(--color-foreground);
-}
-
-.floating-comment-origin > .place-panel {
-  animation: panel-in 120ms ease-out;
-}
-
-.floating-comment-origin > .place-panel.leaving {
-  animation: panel-out 120ms ease-in forwards;
-  pointer-events: none;
 }
 
 @keyframes panel-in {

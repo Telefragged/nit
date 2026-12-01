@@ -2,7 +2,6 @@ import { Bold, Italic, Strikethrough } from "lucide-react";
 import { Button } from "./button";
 import { ButtonGroup } from "./button-group";
 
-/** Three icon buttons, the second pressed. */
 export function Icons() {
   return (
     <ButtonGroup>

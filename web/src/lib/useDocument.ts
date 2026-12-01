@@ -30,9 +30,9 @@ export interface LiveDocument {
   error: unknown;
   /** Why the last edit did not reach the server, or null. */
   failure: string | null;
-  /** Changes the text of the replica to `change` of it, as one splice,
-   * and posts the edit. */
-  edit: (change: (text: string) => string) => void;
+  /** Changes the text of the replica to `text`, as one splice, and posts
+   * the edit. */
+  edit: (text: string) => void;
   /** The threads on the text at a version of the replica. */
   threadsAt: (version: Version) => readonly DocumentThread[];
   /** Starts a thread with the comment `body` on a range of the source
@@ -52,6 +52,11 @@ export interface LiveDocument {
    * lines of a diff from `from` to `to`. */
   lines: (from: Version, to: Version) => Line[];
 }
+
+const keepIdentityWhenJsonEqual = <T>(old: T | undefined, next: T): T =>
+  old !== undefined && JSON.stringify(old) === JSON.stringify(next)
+    ? old
+    : next;
 
 const NO_RUNS: readonly Run[] = [];
 const NO_THREADS: readonly DocumentThread[] = [];
@@ -74,23 +79,21 @@ export function useDocument(number: number): LiveDocument {
 
   const show = useCallback(
     (replica: DocumentReplica) => {
-      setShown({
-        number,
-        text: replica.text(),
-        version: replica.version(),
-        runs: replica.runs() as Run[],
-        threads: replica.threads() as DocumentThread[],
+      setShown((shown) => {
+        const was = shown?.number === number ? shown : undefined;
+        return {
+          number,
+          text: replica.text(),
+          version: replica.version(),
+          runs: keepIdentityWhenJsonEqual(was?.runs, replica.runs() as Run[]),
+          threads: keepIdentityWhenJsonEqual(
+            was?.threads,
+            replica.threads() as DocumentThread[],
+          ),
+        };
       });
     },
     [number],
-  );
-  const merge = useCallback(
-    (replica: DocumentReplica, updates: readonly Uint8Array[]) => {
-      const before = replica.version();
-      for (const update of updates) replica.merge(update);
-      if (replica.version() !== before) show(replica);
-    },
-    [show],
   );
 
   useEffect(() => {
@@ -111,7 +114,9 @@ export function useDocument(number: number): LiveDocument {
           number,
           () => replica.version(),
           (update) => {
-            merge(replica, [update]);
+            const before = replica.version();
+            replica.merge(update);
+            if (replica.version() !== before) show(replica);
           },
         );
       })
@@ -124,7 +129,7 @@ export function useDocument(number: number): LiveDocument {
       live.current?.replica.free();
       live.current = null;
     };
-  }, [number, show, merge]);
+  }, [number, show]);
 
   const write = useCallback(
     (edit: (replica: DocumentReplica) => void) => {
@@ -152,9 +157,9 @@ export function useDocument(number: number): LiveDocument {
   );
 
   const edit = useCallback(
-    (change: (text: string) => string) => {
+    (text: string) => {
       write((replica) => {
-        replica.set_text(change(replica.text()));
+        replica.set_text(text);
       });
     },
     [write],

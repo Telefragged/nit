@@ -1,4 +1,5 @@
 import { getSchema } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
 import { Transform } from "@tiptap/pm/transform";
 import type { Mark, Node } from "@tiptap/pm/model";
 import fc from "fast-check";
@@ -10,10 +11,11 @@ import {
   parseDocument,
   rangeSpans,
   reconciled,
+  SourceBlock,
   sourceRange,
 } from "./editorMarkdown";
 
-const schema = getSchema(extensions);
+const schema = getSchema([...extensions, SourceBlock]);
 const NONE = new Set<number>();
 const parsed = (text: string) => parseDocument(schema, text, NONE);
 
@@ -110,7 +112,7 @@ const word = fc
   .filter((text) => !text.includes("]:"));
 const words = fc
   .array(word, { minLength: 1, maxLength: 4 })
-  .map((all) => all.join(" ").replaceAll("`", "\u0060"));
+  .map((all) => all.join(" "));
 
 const marks = fc
   .subarray(["bold", "italic", "strike", "code"])
@@ -204,16 +206,12 @@ test("a reconciled document has the new text and keeps the equal blocks", () => 
           ? start
           : edited(start, edit % start.childCount);
       const text = to.length > 0 ? to.join("\n\n") + "\n" : "";
-      const change = reconciled(doc, text, NONE);
+      const change = reconciled(EditorState.create({ doc }), text, NONE);
       if (change === null) {
         expect(documentText(doc)).toBe(text);
         return;
       }
-      const result = new Transform(doc).replaceWith(
-        change.from,
-        change.to,
-        change.nodes,
-      ).doc;
+      const result = change.doc;
       result.check();
       expect(documentText(result)).toBe(text);
       const separate =
