@@ -289,3 +289,14 @@ test("the source range of a selection of text marks that selection", () => {
     { numRuns: 300 },
   );
 });
+
+test("the Markdown of a block has no white space at its ends", () => {
+  const bold = schema.mark("bold");
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [
+      schema.text("  a note "),
+      schema.text("in bold \n", [bold]),
+    ]),
+  ]);
+  expect(documentText(doc)).toBe("a note **in bold**\n");
+});
