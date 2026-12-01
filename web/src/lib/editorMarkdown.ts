@@ -65,6 +65,8 @@ interface Origin {
 
 const origins = new WeakMap<Node, Origin>();
 
+const NO_REFERENCES = new Set<number>();
+
 class Unsupported extends Error {}
 
 const MARKS_OUTERMOST_FIRST = [
@@ -177,7 +179,7 @@ function richNodeOrNull(schema: Schema, node: RootContent): Node | null {
 export function parseDocument(
   schema: Schema,
   text: string,
-  references: { has: (line: number) => boolean },
+  references: { has: (line: number) => boolean } = NO_REFERENCES,
 ): Node {
   const tree = markdownParser.runSync(markdownParser.parse(text)) as Root;
   const nodes: Node[] = [];
@@ -290,7 +292,10 @@ function mdast(node: Node): RootContent {
         })),
       };
     default:
-      return { type: "paragraph", children: phrasing(node.children) };
+      return {
+        type: "paragraph",
+        children: phrasing(node.children),
+      };
   }
 }
 
@@ -387,7 +392,7 @@ export const blockLines = (doc: Node): Map<Node, number> =>
 export function reconciled(
   state: EditorState,
   text: string,
-  references: { has: (line: number) => boolean },
+  references: { has: (line: number) => boolean } = NO_REFERENCES,
 ): Transaction | null {
   const { doc, schema } = state;
   const { text: old, blocks: cur } = layout(doc);
@@ -427,7 +432,7 @@ export function reconciled(
   const before = cur[above - 1];
   const from = changed[0]?.pos ?? (before ? end(before) : (cur[0]?.pos ?? 0));
   const last = changed.at(-1);
-  const to = last ? end(last) : from;
+  const to = last ? end(last) : cur.length === 0 ? doc.content.size : from;
   const nodes = next.slice(above, next.length - below);
   if (nodes.length === 0 && from === 0 && to === doc.content.size)
     nodes.push(schema.node("paragraph"));
