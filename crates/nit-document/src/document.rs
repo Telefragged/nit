@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use loro::cursor::{Cursor, Side};
 use loro::{
@@ -329,10 +329,14 @@ pub struct Edit {
     /// The line of the new text where `added` starts.
     pub new_line: usize,
     pub added: Vec<String>,
-    /// The writers of the characters that the edit adds. For an edit
-    /// that adds no character, every writer that wrote between the two
-    /// versions.
-    pub by: Vec<Writer>,
+}
+
+/// The edits of one run: the runs of lines that differ between the text
+/// before the run and the text after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunEdits {
+    pub writer: Writer,
+    pub edits: Vec<Edit>,
 }
 
 /// One version in the history of a document: a sequence of edits by one
@@ -649,82 +653,83 @@ impl Document {
         Ok(self.at(version)?.get_text(TEXT).to_string())
     }
 
-    /// The runs of lines that differ from the text at `version`, in
-    /// order. The edits, applied to that text, give the current text.
+    /// The edits of each run after `version` that changed the text, the
+    /// oldest run first. The edits of all the runs, applied in order to
+    /// the text at `version`, give the current text.
     ///
     /// # Errors
     ///
     /// [`UnknownVersion`] if this replica lacks an edit of `version`.
-    pub fn edits_since(&self, version: &Version) -> Result<Vec<Edit>, UnknownVersion> {
-        let old = self.text_at(version)?;
-        let new = self.text();
-        let seen = self.vector(version).ok_or(UnknownVersion)?;
-        let writers = self.writers();
-        let since: BTreeSet<Writer> = self
-            .doc
-            .oplog_vv()
-            .iter()
-            .filter(|(peer, end)| seen.get(peer).is_none_or(|known| known < *end))
-            .filter_map(|(peer, _)| writers.get(peer).copied())
-            .collect();
-        let content = self.content();
-        let writers_of = |from: usize, to: usize| -> BTreeSet<Writer> {
-            (from..to)
-                .filter_map(|at| content.get_cursor(at, Side::Middle)?.id)
-                .filter(|id| !seen.includes_id(*id))
-                .filter_map(|id| writers.get(&id.peer).copied())
-                .collect()
+    ///
+    /// # Panics
+    ///
+    /// If Loro cannot check the replica out at `version` or at a later
+    /// version, for example because a block of the history is corrupt,
+    /// or because the replica comes from a shallow snapshot that starts
+    /// after `version`. It also panics when [`Document::runs`] does.
+    pub fn edits_since(&self, version: &Version) -> Result<Vec<RunEdits>, UnknownVersion> {
+        let mut reached = self.vector(version).ok_or(UnknownVersion)?;
+        let then = self.doc.fork();
+        let text_at = |reached: &VersionVector| {
+            then.checkout(&self.doc.vv_to_frontiers(reached))
+                .expect("the document keeps its full history");
+            then.get_text(TEXT).to_string()
         };
-
-        let diff = TextDiff::from_lines(&old, &new);
-        let (old_lines, new_lines) = (diff.old_slices(), diff.new_slices());
-        let mut starts = Vec::with_capacity(new_lines.len() + 1);
-        let mut chars = 0;
-        for line in new_lines {
-            starts.push(chars);
-            chars += line.chars().count();
-        }
-        starts.push(chars);
-
-        let mut edits: Vec<Edit> = Vec::new();
-        let mut adjoins = false;
-        let (mut old_line, mut new_line) = (0, 0);
-        for op in diff.ops() {
-            let removed = old_line..old_line + op.old_range().len();
-            let added = new_line..new_line + op.new_range().len();
-            (old_line, new_line) = (removed.end, added.end);
-            if op.tag() == DiffTag::Equal {
-                adjoins = false;
+        let mut before = text_at(&reached);
+        let mut runs = Vec::new();
+        for run in self.runs() {
+            let of_run = self.vector(&run.version).ok_or(UnknownVersion)?;
+            if reached.includes_vv(&of_run) {
                 continue;
             }
-            let by = writers_of(starts[added.start], starts[added.end]);
-            let lines = |lines: &[&str]| -> Vec<String> {
-                lines.iter().map(|line| (*line).to_owned()).collect()
-            };
-            match edits.last_mut().filter(|_| adjoins) {
-                Some(edit) => {
-                    edit.removed.extend(lines(&old_lines[removed]));
-                    edit.added.extend(lines(&new_lines[added]));
-                    let all: BTreeSet<Writer> = edit.by.iter().copied().chain(by).collect();
-                    edit.by = all.into_iter().collect();
-                }
-                None => edits.push(Edit {
-                    old_line: removed.start,
-                    removed: lines(&old_lines[removed]),
-                    new_line: added.start,
-                    added: lines(&new_lines[added]),
-                    by: by.into_iter().collect(),
-                }),
+            reached.merge(&of_run);
+            let after = text_at(&reached);
+            let edits = edits(&before, &after);
+            if !edits.is_empty() {
+                runs.push(RunEdits {
+                    writer: run.writer,
+                    edits,
+                });
             }
-            adjoins = true;
+            before = after;
         }
-        for edit in &mut edits {
-            if edit.by.is_empty() {
-                edit.by = since.iter().copied().collect();
-            }
-        }
-        Ok(edits)
+        Ok(runs)
     }
+}
+
+fn edits(old: &str, new: &str) -> Vec<Edit> {
+    let diff = TextDiff::from_lines(old, new);
+    let (old_lines, new_lines) = (diff.old_slices(), diff.new_slices());
+    let lines =
+        |lines: &[&str]| -> Vec<String> { lines.iter().map(|line| (*line).to_owned()).collect() };
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut adjoins = false;
+    // similar returns a wrong index for the side of an operation that
+    // has no lines, so each range comes from the lengths.
+    let (mut old_line, mut new_line) = (0, 0);
+    for op in diff.ops() {
+        let removed = old_line..old_line + op.old_range().len();
+        let added = new_line..new_line + op.new_range().len();
+        (old_line, new_line) = (removed.end, added.end);
+        if op.tag() == DiffTag::Equal {
+            adjoins = false;
+            continue;
+        }
+        match edits.last_mut().filter(|_| adjoins) {
+            Some(edit) => {
+                edit.removed.extend(lines(&old_lines[removed]));
+                edit.added.extend(lines(&new_lines[added]));
+            }
+            None => edits.push(Edit {
+                old_line: removed.start,
+                removed: lines(&old_lines[removed]),
+                new_line: added.start,
+                added: lines(&new_lines[added]),
+            }),
+        }
+        adjoins = true;
+    }
+    edits
 }
 
 impl Document {

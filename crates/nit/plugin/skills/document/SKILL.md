@@ -91,11 +91,14 @@ with another.
 
 Reviewers edit the document and then send it. The watch that the
 plugin starts delivers the lines that the reviewers changed, as a diff.
-The header of each hunk contains the first line of the hunk in the old
-and in the new text, counted from 0, and the writers of the hunk. Act
-on the lines: change the code and push, or answer in the document with
-`nit doc`. `nit doc show 3 --since <version>` prints the same diff for
-any earlier version, and `--since -` for the whole history.
+Each hunk is against the text just before those edits, so it also
+shows a removal of text that you added after the last delivery. The
+header of each hunk contains the first line of the hunk in the text
+before and in the text after, counted from 0, and the writer. Act on
+the lines: change the code and push, or answer in the document with
+`nit doc`. `nit doc show 3 --since <version>` prints the edits of
+both writers after any earlier version, each writer in turn, and
+`--since -` those of the whole history.
 
 ## Threads
 
@@ -115,7 +118,7 @@ Put the other options and your recommendation in the comment, not in
 the text.
 
 ```sh
-nit doc show 3 --since -                                  # the whole text as a diff, then every thread
+nit doc show 3 --since -                                  # every edit as a diff, then every thread
 nit doc comment 3 --thread 41@7 -m "The store does."      # reply
 nit doc comment 3 --thread 41@7 --resolve                 # resolve, with or without a body
 nit doc comment 3 --on "revokes the family" -F why.md     # start a thread on text that occurs once
