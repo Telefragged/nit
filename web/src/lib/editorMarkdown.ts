@@ -251,6 +251,25 @@ function phrasing(nodes: readonly Node[], depth = 0): PhrasingContent[] {
   return out;
 }
 
+/** `nodes` without the white space at the start of the first text and
+ * at the end of the last. The Markdown of a block cannot have it, and
+ * `mdast-util-to-markdown` writes it as character references. */
+function withoutOuterSpace(nodes: PhrasingContent[]): PhrasingContent[] {
+  const trimmed = (at: PhrasingContent, edge: "start" | "end") => {
+    if ("children" in at) {
+      const inner = at.children.at(edge === "start" ? 0 : -1);
+      if (inner) trimmed(inner, edge);
+    } else if (at.type === "text") {
+      at.value = edge === "start" ? at.value.trimStart() : at.value.trimEnd();
+    }
+  };
+  const [first] = nodes;
+  const last = nodes.at(-1);
+  if (first) trimmed(first, "start");
+  if (last) trimmed(last, "end");
+  return nodes;
+}
+
 function mdast(node: Node): RootContent {
   const blocks = (of: Node) => of.children.map(mdast) as BlockContent[];
   switch (node.type.name) {
@@ -258,7 +277,7 @@ function mdast(node: Node): RootContent {
       return {
         type: "heading",
         depth: node.attrs.level as 1 | 2 | 3 | 4 | 5 | 6,
-        children: phrasing(node.children),
+        children: withoutOuterSpace(phrasing(node.children)),
       };
     case "blockquote":
       return { type: "blockquote", children: blocks(node) };
@@ -294,7 +313,7 @@ function mdast(node: Node): RootContent {
     default:
       return {
         type: "paragraph",
-        children: phrasing(node.children),
+        children: withoutOuterSpace(phrasing(node.children)),
       };
   }
 }
