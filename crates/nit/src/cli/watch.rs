@@ -18,13 +18,14 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::os::unix::net::UnixStream;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use nit_document::wire::{DocumentNumber, DocumentQuery, DocumentSent, DocumentSubscription};
 use nit_document::{Version, Writer};
@@ -67,8 +68,7 @@ describes.";
 
 type Delivered = BTreeMap<DocumentNumber, Version>;
 
-/// How many batches the follower may read ahead of the inbox.
-const QUEUE: usize = 32;
+const READ_AHEAD: usize = 32;
 
 /// How long the watch waits for another entry before it posts.
 ///
@@ -123,88 +123,112 @@ pub fn watch(args: WatchArgs) -> Result<()> {
     };
     // The parent is the session, or a shell that lives as long as it does.
     exit_with_parent()?;
-    let cursor = Cursor::open(&inbox.path, &args.select, "positions")?;
-    let delivered = Cursor::open(&inbox.path, &args.select, "documents")?;
+    let cursor = Cursor::open(&inbox.path, &args.select)?;
+    let posted = cursor.read()?;
+    let (sender, received) = sync_channel(READ_AHEAD);
     let documents = DocumentFollower {
         client: client.clone(),
-        inbox: inbox.clone(),
         query: DocumentQuery {
             tag: selection.tags.to_vec(),
         },
-        seen: delivered.read()?,
-        cursor: delivered,
+        forwarded: posted.documents.clone(),
+        sender: sender.clone(),
     };
+    spawn_follower(documents, sender.clone());
+    let entries = Follower {
+        client: client.clone(),
+        inbox: inbox.clone(),
+        selection,
+        sender: sender.clone(),
+        positions: posted.positions.clone(),
+        warned: None,
+    };
+    spawn_follower(entries, sender);
+
+    deliver(&inbox, &received, &cursor, posted, &client)
+}
+
+fn spawn_follower<F: Followed + Send + 'static>(followed: F, sender: SyncSender<Received>) {
     std::thread::spawn(move || {
-        let Err(error) = follow(documents);
-        eprintln!("nit: the watch of documents stopped: {error:#}");
+        let error = catch_unwind(AssertUnwindSafe(|| follow(followed)))
+            .map_or_else(|_| anyhow!("a follower of the watch panicked"), |Err(e)| e);
+        let _ = sender.send(Received::Stopped(error));
     });
+}
 
-    let (entries, batches) = sync_channel(QUEUE);
-    let posted: Positions = cursor.read()?;
-    let follower_client = client.clone();
-    let positions = posted.clone();
-    let follower_inbox = inbox.clone();
-    let follower = std::thread::spawn(move || {
-        follow(Follower {
-            client: follower_client,
-            inbox: follower_inbox,
-            selection,
-            entries,
-            positions,
-            warned: None,
-        })
-    });
+enum Received {
+    Entry(LogEntry),
+    Document(DocumentPost),
+    Stopped(anyhow::Error),
+}
 
-    deliver(&inbox, &batches, &cursor, posted, &client)?;
-    match follower.join() {
-        Ok(Err(e)) => Err(e),
-        Ok(Ok(never)) => match never {},
-        Err(_) => Err(anyhow!("the watch's follower panicked")),
+struct DocumentPost {
+    document: DocumentNumber,
+    version: Version,
+    message: Option<String>,
+}
+
+#[derive(Default)]
+struct Run {
+    entries: Vec<LogEntry>,
+    documents: Vec<DocumentPost>,
+    stopped: Option<anyhow::Error>,
+}
+
+impl Run {
+    fn add(&mut self, received: Received) {
+        match received {
+            Received::Entry(entry) => self.entries.push(entry),
+            Received::Document(post) => self.documents.push(post),
+            Received::Stopped(error) => self.stopped = Some(error),
+        }
     }
 }
 
-/// Posts each run of entries to the inbox, one message per run, with the
-/// lines that its line comments anchor to.
-///
-/// A run ends [`QUIET`] after its last entry, or [`CEILING`] after its
-/// first, whichever comes first. Returns when the follower drops the
-/// channel, having posted what it had in hand.
-///
-/// # Errors
-///
-/// When the inbox refuses a message, the server rejects a request for
-/// the lines, or the cursor can't be written.
 fn deliver(
     inbox: &Inbox,
-    batches: &Receiver<Vec<LogEntry>>,
+    received: &Receiver<Received>,
     cursor: &Cursor,
-    mut posted: Positions,
+    mut posted: Posted,
     client: &Client,
 ) -> Result<()> {
-    while let Some(run) = next_run(batches) {
-        inbox.post(&run, &Sources::fetch(client, &run, Retry::UntilUp)?)?;
-        for entry in &run {
-            posted.insert(entry.change_number, entry.position + 1);
+    while let Some(run) = next_run(received) {
+        if !run.entries.is_empty() {
+            inbox.post(
+                &run.entries,
+                &Sources::fetch(client, &run.entries, Retry::UntilUp)?,
+            )?;
+            for entry in &run.entries {
+                posted
+                    .positions
+                    .insert(entry.change_number, entry.position + 1);
+            }
+            cursor.write(&posted)?;
         }
-        cursor.write(&posted)?;
+        for post in run.documents {
+            if let Some(message) = &post.message {
+                inbox.send(message)?;
+            }
+            posted.documents.insert(post.document, post.version);
+            cursor.write(&posted)?;
+        }
+        if let Some(error) = run.stopped {
+            return Err(error);
+        }
     }
     Ok(())
 }
 
-/// The next run of entries, or `None` once the follower is gone.
-///
-/// A run opens with the next batch. It ends [`QUIET`] after its last
-/// batch, or [`CEILING`] after its first, whichever comes first.
-fn next_run(batches: &Receiver<Vec<LogEntry>>) -> Option<Vec<LogEntry>> {
-    let mut run = batches.recv().ok()?;
+fn quiet_window(ceiling: Instant) -> Duration {
+    QUIET.min(ceiling.saturating_duration_since(Instant::now()))
+}
+
+fn next_run(received: &Receiver<Received>) -> Option<Run> {
+    let mut run = Run::default();
+    run.add(received.recv().ok()?);
     let ceiling = Instant::now() + CEILING;
-    // The wait is the quiet window, cut short by what is left of the
-    // ceiling, so a batch puts the window back to its full length and the
-    // run still ends at the ceiling.
-    while let Ok(batch) =
-        batches.recv_timeout(QUIET.min(ceiling.saturating_duration_since(Instant::now())))
-    {
-        run.extend(batch);
+    while let Ok(next) = received.recv_timeout(quiet_window(ceiling)) {
+        run.add(next);
     }
     Some(run)
 }
@@ -257,7 +281,7 @@ struct Follower {
     client: Client,
     inbox: Inbox,
     selection: Selection,
-    entries: SyncSender<Vec<LogEntry>>,
+    sender: SyncSender<Received>,
     /// The position of the next entry to receive of each followed change.
     positions: Positions,
     /// The last server version that this watch told the agent about.
@@ -293,8 +317,8 @@ impl Followed for Follower {
         if self.received_before(&entry) || dropped_by_incoming(&entry) {
             return Ok(());
         }
-        self.entries
-            .send(vec![entry])
+        self.sender
+            .send(Received::Entry(entry))
             .map_err(|_| anyhow!("the watch stopped posting"))
     }
 }
@@ -352,10 +376,9 @@ impl Follower {
 
 struct DocumentFollower {
     client: Client,
-    inbox: Inbox,
     query: DocumentQuery,
-    seen: Delivered,
-    cursor: Cursor,
+    forwarded: Delivered,
+    sender: SyncSender<Received>,
 }
 
 impl Followed for DocumentFollower {
@@ -372,16 +395,16 @@ impl Followed for DocumentFollower {
         DocumentSubscription {
             updates: BTreeMap::new(),
             sent: Some(self.query.clone()),
-            seen: self.seen.clone(),
+            seen: self.forwarded.clone(),
         }
     }
 
     fn receive(&mut self, DocumentSent { document, version }: DocumentSent) -> Result<()> {
-        if self.seen.get(&document) == Some(&version) {
+        if self.forwarded.get(&document) == Some(&version) {
             return Ok(());
         }
         let replica = doc::load(&self.client, document)?;
-        let since = match self.seen.get(&document) {
+        let since = match self.forwarded.get(&document) {
             Some(seen) if replica.contains(seen) => seen.clone(),
             _ => replica.last_edit_by(Writer::Author),
         };
@@ -391,24 +414,30 @@ impl Followed for DocumentFollower {
             .filter(|edit| edit.by.contains(&Writer::Reviewer))
             .collect();
         let threads = replica.threads_since(&since, Writer::Reviewer)?;
-        if !edits.is_empty() || !threads.is_empty() {
-            self.inbox.send(&format!(
+        let message = (!edits.is_empty() || !threads.is_empty()).then(|| {
+            format!(
                 "{DOCUMENT_LEAD}\n\ndocument {document}  version {version}  since {since}\n{}{}",
                 doc::render_edits(&edits),
                 doc::render_threads(document, &replica.text(), Writer::Reviewer, &threads)
-            ))?;
-        }
-        self.seen.insert(document, version);
-        self.cursor.write(&self.seen)
+            )
+        });
+        self.forwarded.insert(document, version.clone());
+        self.sender
+            .send(Received::Document(DocumentPost {
+                document,
+                version,
+                message,
+            }))
+            .map_err(|_| anyhow!("the watch stopped posting"))
     }
 }
 
-/// The position of the next entry to post of each change, kept across
-/// restarts.
-///
-/// A restarted watch subscribes from these positions, so it posts no
-/// entry twice. It uses the lock's key, so the watch
-/// that holds the lock is the only one that writes it.
+#[derive(Default, Serialize, Deserialize)]
+struct Posted {
+    positions: Positions,
+    documents: Delivered,
+}
+
 struct Cursor {
     path: PathBuf,
 }
@@ -426,28 +455,30 @@ impl Cursor {
     /// # Errors
     ///
     /// When the data directory is unknown, or can't be created or cleaned.
-    fn open(inbox: &Path, select: &SelectArgs, extension: &str) -> Result<Cursor> {
+    fn open(inbox: &Path, select: &SelectArgs) -> Result<Cursor> {
         let dir = nit_data_dir()?.join("watch");
-        let path = state_path(&dir, inbox, select, extension)?;
+        let cursor = Cursor {
+            path: state_path(&dir, inbox, select, "cursor")?,
+        };
         prune(&dir, SystemTime::now() - CURSOR_LIFETIME)?;
-        Ok(Cursor { path })
+        if !cursor.path.exists() {
+            cursor.migrate_0_4_0(
+                &state_path(&dir, inbox, select, "positions")?,
+                &state_path(&dir, inbox, select, "documents")?,
+            )?;
+        }
+        Ok(cursor)
     }
 
-    /// The stored positions, or none when no watch has posted for this
-    /// selection yet.
-    ///
-    /// # Errors
-    ///
-    /// When the file exists and can't be read or parsed, because
-    /// starting over would repost entries the agent has seen.
-    fn read<T: serde::de::DeserializeOwned + Default>(&self) -> Result<T> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
-            Err(e) => return Err(e).with_context(|| format!("read {}", self.path.display())),
-        };
-        serde_json::from_str(&text)
-            .with_context(|| format!("read the cursor in {}", self.path.display()))
+    fn migrate_0_4_0(&self, positions: &Path, documents: &Path) -> Result<()> {
+        self.write(&Posted {
+            positions: read_json(positions)?,
+            documents: read_json(documents)?,
+        })
+    }
+
+    fn read(&self) -> Result<Posted> {
+        read_json(&self.path)
     }
 
     /// Stores the cursor, once its message is on the socket.
@@ -455,14 +486,23 @@ impl Cursor {
     /// # Errors
     ///
     /// When the file can't be written.
-    fn write<T: Serialize>(&self, positions: &T) -> Result<()> {
+    fn write(&self, posted: &Posted) -> Result<()> {
         // Written beside the cursor and renamed, because the read refuses
         // a half-written one and no later watch would start.
         let staged = self.path.with_extension("new");
-        std::fs::write(&staged, serde_json::to_string(positions)?)
+        std::fs::write(&staged, serde_json::to_string(posted)?)
             .with_context(|| format!("write {}", staged.display()))?;
         std::fs::rename(&staged, &self.path).with_context(|| format!("rename {}", staged.display()))
     }
+}
+
+fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
+    serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))
 }
 
 /// The session's inbox: where to post, and what proves who posts.
@@ -651,7 +691,7 @@ mod tests {
 
     use std::time::{Duration, SystemTime};
 
-    use super::{Cursor, LogEntry, Positions, fnv1a, next_run, prune};
+    use super::{Cursor, LogEntry, Positions, Posted, Received, fnv1a, next_run, prune};
 
     fn entry(position: u64) -> LogEntry {
         LogEntry {
@@ -680,18 +720,19 @@ mod tests {
     /// The closed channel ends the run at once, so this waits out no
     /// window.
     #[test]
-    fn one_run_takes_every_waiting_batch() {
-        let (entries, batches) = sync_channel(4);
-        entries.send(vec![entry(1)]).expect("send the first batch");
-        entries
-            .send(vec![entry(2), entry(3)])
-            .expect("send the second batch");
-        drop(entries);
+    fn one_run_takes_every_waiting_entry() {
+        let (sender, received) = sync_channel(4);
+        for position in [1, 2, 3] {
+            sender
+                .send(Received::Entry(entry(position)))
+                .expect("send an entry");
+        }
+        drop(sender);
 
-        let run = next_run(&batches).expect("a run");
-        let positions: Vec<u64> = run.iter().map(|e| e.position).collect();
+        let run = next_run(&received).expect("a run");
+        let positions: Vec<u64> = run.entries.iter().map(|e| e.position).collect();
         assert_eq!(positions, [1, 2, 3]);
-        assert!(next_run(&batches).is_none(), "the follower is gone");
+        assert!(next_run(&received).is_none(), "the followers are gone");
     }
 
     #[test]
@@ -699,14 +740,31 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let cursor = cursor(&dir);
         assert_eq!(
-            cursor.read::<Positions>().expect("a missing cursor"),
+            cursor.read().expect("a missing cursor").positions,
             Positions::new()
         );
         let positions = Positions::from([(ChangeNumber::new(7), 42)]);
-        cursor.write(&positions).expect("write the cursor");
+        cursor
+            .write(&Posted {
+                positions: positions.clone(),
+                ..Posted::default()
+            })
+            .expect("write the cursor");
+        assert_eq!(cursor.read().expect("read the cursor").positions, positions);
+    }
+
+    #[test]
+    fn the_cursor_is_seeded_from_the_two_files_of_nit_0_4_0() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let cursor = cursor(&dir);
+        let positions = dir.path().join("watch.positions");
+        std::fs::write(&positions, r#"{"7":42}"#).expect("write the positions");
+        cursor
+            .migrate_0_4_0(&positions, &dir.path().join("watch.documents"))
+            .expect("seed the cursor");
         assert_eq!(
-            cursor.read::<Positions>().expect("read the cursor"),
-            positions
+            cursor.read().expect("read the cursor").positions,
+            Positions::from([(ChangeNumber::new(7), 42)])
         );
     }
 
@@ -715,10 +773,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let cursor = cursor(&dir);
         std::fs::write(&cursor.path, "").expect("truncate the cursor");
-        assert!(
-            cursor.read::<Positions>().is_err(),
-            "an empty cursor reads as an error"
-        );
+        assert!(cursor.read().is_err(), "an empty cursor reads as an error");
     }
 
     #[test]
