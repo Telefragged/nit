@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logFor } from "../api/fixtures/stream";
 import { COMMIT_MSG_PATH } from "../api/types";
 import { renderPage, user } from "../test/page";
+import { writeIn } from "../test/richText";
 import ReviewPage from "./ReviewPage";
 
 // No vitest globals → testing-library cannot auto-cleanup; without this,
@@ -302,7 +303,7 @@ describe("the selection-miss bubble", () => {
 
     fireEvent.keyDown(window, { key: "c" });
     expect(bubble()?.textContent).toContain("one side of the diff");
-    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector(".rich-text-input")).toBeNull();
 
     // Idle keystrokes leave it be, and so does the selectionchange the
     // rejected selection itself queues — only a new one retires it.
@@ -340,9 +341,10 @@ describe("collapse with an open dirty comment editor", () => {
     toggleSection(1);
     fireEvent.click(must(section(1).querySelector(".code"), ".code"));
     fireEvent.keyDown(window, { key: "c" });
-    fireEvent.change(must(section(1).querySelector("textarea"), "textarea"), {
-      target: { value: "half-typed nit" },
-    });
+    writeIn(
+      must(section(1).querySelector(".rich-text-input"), "editor"),
+      "half-typed nit",
+    );
   }
 
   it("declined header collapse keeps the file expanded and the editor mounted", async () => {
@@ -353,7 +355,7 @@ describe("collapse with an open dirty comment editor", () => {
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(isExpanded(section(1))).toBe(true);
-    expect(section(1).querySelector("textarea")).not.toBeNull();
+    expect(section(1).querySelector(".rich-text-input")).not.toBeNull();
   });
 
   it("accepted header collapse discards the draft and collapses the section", async () => {
@@ -364,10 +366,9 @@ describe("collapse with an open dirty comment editor", () => {
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(isExpanded(section(1))).toBe(false);
-    // Re-expanding must not resurrect an empty editor at the stale anchor.
     toggleSection(1);
     expect(isExpanded(section(1))).toBe(true);
-    expect(section(1).querySelector("textarea")).toBeNull();
+    expect(section(1).querySelector(".rich-text-input")).toBeNull();
   });
 
   it("collapse all routes through the same guard", async () => {
@@ -380,15 +381,13 @@ describe("collapse with an open dirty comment editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
     expect(confirm).not.toHaveBeenCalled();
 
-    // Declined: nothing collapses, the editor survives.
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
     for (const i of [0, 1, 2, 3]) expect(isExpanded(section(i))).toBe(true);
-    expect(section(1).querySelector("textarea")).not.toBeNull();
+    expect(section(1).querySelector(".rich-text-input")).not.toBeNull();
 
-    // Accepted: everything collapses and the editor is unmounted with it.
     fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
     for (const i of [0, 1, 2, 3]) expect(isExpanded(section(i))).toBe(false);
-    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector(".rich-text-input")).toBeNull();
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 });
@@ -756,7 +755,7 @@ describe("links to a file or its lines", () => {
 
     fireEvent.keyDown(window, { key: "c" });
     const editor = must(
-      byPath("src/auth/rotate.rs").querySelector("textarea"),
+      byPath("src/auth/rotate.rs").querySelector(".rich-text-input"),
       "editor",
     );
     expect(
@@ -957,15 +956,16 @@ describe("the comment on file button", () => {
       within(rotation).getByRole("button", { name: "Comment on file" }),
     );
     expect(isExpanded(rotation)).toBe(true);
-    fireEvent.change(must(group().querySelector("textarea"), "textarea"), {
-      target: { value: "Cover the expiry too" },
-    });
+    writeIn(
+      must(group().querySelector(".rich-text-input"), "editor"),
+      "Cover the expiry too",
+    );
     fireEvent.click(
       within(group()).getByRole("button", { name: "Save draft" }),
     );
     await settle();
 
-    expect(group().querySelector("textarea")).toBeNull();
+    expect(group().querySelector(".rich-text-input")).toBeNull();
     expect(group().textContent).toContain("Cover the expiry too");
   });
 });

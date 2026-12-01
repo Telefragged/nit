@@ -362,7 +362,9 @@ describe("a rendered attachment", () => {
     );
     const block = container.querySelector('.doc-block[data-end="4"]');
     expect(block?.getAttribute("data-end-char")).toBe("8");
-    expect(block?.nextElementSibling?.querySelector("textarea")).not.toBeNull();
+    expect(
+      block?.nextElementSibling?.querySelector(".rich-text-input"),
+    ).not.toBeNull();
   });
 
   it("tints the text of a hovered thread's range, or else the part of its line", () => {
@@ -495,7 +497,9 @@ describe("a rendered attachment", () => {
       }),
     );
     const block = container.querySelector('.doc-block[data-end="3"]');
-    expect(block?.nextElementSibling?.querySelector("textarea")).not.toBeNull();
+    expect(
+      block?.nextElementSibling?.querySelector(".rich-text-input"),
+    ).not.toBeNull();
   });
 
   it("renders from its own lines, without a read", () => {
@@ -720,7 +724,9 @@ describe("a rendered image", () => {
     );
     load(container);
     expect(container.querySelector(".outline-editing")).not.toBeNull();
-    expect(container.querySelector(".floating-panel textarea")).not.toBeNull();
+    expect(
+      container.querySelector(".floating-panel .rich-text-input"),
+    ).not.toBeNull();
   });
 
   it("unlinks the rectangle on a click without a drag", () => {

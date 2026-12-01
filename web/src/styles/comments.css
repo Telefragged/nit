@@ -217,6 +217,7 @@ a.comment-time:hover {
 .editor {
   margin: 8px 12px 10px 58px;
   max-width: 760px;
+  font-family: var(--font-sans);
   border: 1px solid var(--color-border-strong);
   border-radius: 4px;
   background: var(--color-background);
@@ -234,19 +235,43 @@ a.comment-time:hover {
   margin: 2px 12px 10px;
 }
 
-.editor textarea {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  padding: 8px 12px;
-  border: none;
-  background: none;
+.tiptap {
+  outline: none;
+}
 
-  /* useAutosize fits the height to the content, so manual resize is
-     redundant; cap very long bodies with a scroll. */
-  resize: none;
+.tiptap ul[data-type="taskList"] {
+  padding-left: 0;
+  list-style: none;
+}
+
+.tiptap ul[data-type="taskList"] > li {
+  display: flex;
+  gap: 8px;
+}
+
+.tiptap ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.tiptap li > :is(p, div) > p,
+.tiptap li > p {
+  margin-bottom: 4px;
+}
+
+.editor .rich-text-input {
+  min-height: 64px;
   max-height: 60vh;
+  padding: 8px 12px;
   overflow-y: auto;
+}
+
+.rich-text-input p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: var(--color-muted-foreground);
+  pointer-events: none;
+  content: attr(data-placeholder);
 }
 
 .editor-actions {
