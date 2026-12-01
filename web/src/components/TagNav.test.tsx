@@ -37,7 +37,7 @@ function node(
 
 /** The activity of a change with `count` unresolved threads. */
 const activity = (count: number): NodeActivity => ({
-  draftRevisions: [],
+  draftCount: 0,
   unresolved: count,
   decision: null,
 });
@@ -182,23 +182,23 @@ describe("TagNav", () => {
     expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
   });
 
-  it("counts the drafts at the node's revision, and shows the draft decision", () => {
+  it("counts the drafts of the change, and shows the draft decision", () => {
     renderNav(three, 11, {
       acts: new Map<number, NodeActivity>([
         [
           12,
           {
-            draftRevisions: [0, 0, 1],
+            draftCount: 3,
             unresolved: 0,
             decision: null,
           },
         ],
-        [10, { draftRevisions: [], unresolved: 0, decision: "approve" }],
+        [10, { draftCount: 0, unresolved: 0, decision: "approve" }],
       ]),
     });
     const [top, , bottom] = rows();
     expect(top?.querySelector(".count")?.getAttribute("title")).toBe(
-      "2 drafts",
+      "3 drafts",
     );
     expect(top?.querySelector(".pill")).toBeNull();
     expect(bottom?.querySelector(".count")).toBeNull();

@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, useMemo } from "react";
 import { Link } from "react-router-dom";
 import type { ChangeGraph, GraphNode } from "../api/types";
-import { draftsAt, type NodeActivity } from "../lib/comments";
+import type { NodeActivity } from "../lib/comments";
 import type { GraphLayout, LaidEdge, LaidNode } from "../lib/graphLayout";
 import { layoutGraph } from "../lib/graphLayout";
 import { shortSha } from "../lib/sha";
@@ -55,9 +55,6 @@ function nodeColor(ln: LaidNode): string {
   return `lane-${ln.lane % LANE_COLORS}`;
 }
 
-// The drafts at the node's pinned revision, the open threads of the change,
-// and the reviewer's draft decision. `act` is undefined until the overlay
-// resolves.
 function Activity({
   node,
   act,
@@ -66,8 +63,7 @@ function Activity({
   act: NodeActivity | undefined;
 }) {
   if (!act || node.revision === null) return null;
-  const drafts = draftsAt(act, node.revision);
-  const { unresolved, decision } = act;
+  const { draftCount: drafts, unresolved, decision } = act;
   if (drafts === 0 && unresolved === 0 && !decision) return null;
   return (
     <span className="counts">
