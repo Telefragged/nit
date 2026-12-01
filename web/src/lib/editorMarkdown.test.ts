@@ -16,8 +16,7 @@ import {
 } from "./editorMarkdown";
 
 const schema = getSchema([...extensions, SourceBlock]);
-const NONE = new Set<number>();
-const parsed = (text: string) => parseDocument(schema, text, NONE);
+const parsed = (text: string) => parseDocument(schema, text);
 
 // A run of the checks must not depend on chance.
 fc.configureGlobal({ seed: 20261201 });
@@ -206,7 +205,7 @@ test("a reconciled document has the new text and keeps the equal blocks", () => 
           ? start
           : edited(start, edit % start.childCount);
       const text = to.length > 0 ? to.join("\n\n") + "\n" : "";
-      const change = reconciled(EditorState.create({ doc }), text, NONE);
+      const change = reconciled(EditorState.create({ doc }), text);
       if (change === null) {
         expect(documentText(doc)).toBe(text);
         return;
