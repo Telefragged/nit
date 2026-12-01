@@ -17,6 +17,7 @@ import { parseChars, type LinkSpan, type Lines } from "./diffLink";
 import {
   before,
   parseSourceMap,
+  rangeOf,
   type SourceMap,
   type SourcePlace,
   sourceAt,
@@ -200,12 +201,7 @@ function sourceBetween(
   const start = sourceAt(firstMap, from);
   const end = endPlace(last, lastMap, to);
   if (!before(start, end) || end.char < 1) return null;
-  return {
-    start_line: start.line,
-    start_char: start.char,
-    end_line: end.line,
-    end_char: end.char,
-  };
+  return rangeOf(start, end);
 }
 
 /** The source of the text that `range` selects in rendered Markdown, for
@@ -333,9 +329,9 @@ export interface SelectionMiss {
  * side should highlight.
  */
 export function selectionAnchorSide(anchor: Node | null): Side | null {
-  const el =
-    anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
-  const side = el?.closest("[data-side]")?.getAttribute("data-side");
+  const side =
+    anchor &&
+    elementOf(anchor)?.closest("[data-side]")?.getAttribute("data-side");
   return side === "old" || side === "new" ? side : null;
 }
 

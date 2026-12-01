@@ -1,3 +1,4 @@
+import type { Nodes } from "mdast";
 import type { CommentRange } from "../api/types";
 import { rangeSliceOnLine } from "./diffview";
 
@@ -73,6 +74,34 @@ export function alignText(
   }
   return map;
 }
+
+/** The map of `value`, the text that Markdown renders from the part of
+ * `source` at `position`. Undefined when the position has no offsets. */
+export function alignAt(
+  value: string,
+  source: string,
+  { start, end }: NonNullable<Nodes["position"]>,
+): SourceMap | undefined {
+  if (start.offset === undefined || end.offset === undefined) return undefined;
+  return alignText(value, source.slice(start.offset, end.offset), {
+    line: start.line,
+    char: start.column - 1,
+  });
+}
+
+/** Whether `line` opens a fenced code block. */
+export const opensFence = (line: string) => /^[\s>]*(```|~~~)/.test(line);
+
+/** The range of the source from `start` to `end`. */
+export const rangeOf = (
+  start: SourcePlace,
+  end: SourcePlace,
+): CommentRange => ({
+  start_line: start.line,
+  start_char: start.char,
+  end_line: end.line,
+  end_char: end.char,
+});
 
 /** The source place of rendered character `i`. */
 export function sourceAt(map: SourceMap, i: number): SourcePlace {
