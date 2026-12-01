@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   clearDecision,
   setDraftDecision,
@@ -7,12 +7,12 @@ import {
 } from "../api/client";
 import type { ChangeDetail, Decision } from "../api/types";
 import { DECISION_LABEL } from "../api/verdict";
-import { useAutosize } from "../lib/useAutosize";
 import { confirmDiscard } from "../lib/confirmDiscard";
 import { useShortcut } from "../lib/shortcutKey";
 import { cn } from "../lib/utils";
 import { DraftDecision } from "./badges";
 import Modal from "./Modal";
+import RichTextInput from "./RichTextInput";
 import ThreadCount from "./ThreadCount";
 import { Button } from "./ui/button";
 import { Kbd } from "./ui/kbd";
@@ -69,10 +69,7 @@ export default function ReviewBar({
 }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const queryClient = useQueryClient();
-
-  useAutosize(textareaRef, message);
 
   const drafts = change.drafts.length;
   const draftDecision = change.draft_decision;
@@ -135,7 +132,8 @@ export default function ReviewBar({
 
   // Seed the cover message from the draft decision when the modal opens —
   // adjust-during-render on the false→true edge (not an effect), so the draft
-  // text is in the textarea the frame it mounts and no cascading render fires.
+  // text is in the field in the frame that mounts it, and no cascading render
+  // fires.
   const [wasOpen, setWasOpen] = useState(false);
   if (replyOpen !== wasOpen) {
     setWasOpen(replyOpen);
@@ -215,7 +213,6 @@ export default function ReviewBar({
           aside={stats}
           className="reply-modal w-140"
           onDismiss={requestClose}
-          initialFocus={textareaRef}
           actions={
             <>
               <Button variant="ghost" onClick={requestClose} disabled={busy}>
@@ -268,14 +265,14 @@ export default function ReviewBar({
               <span className="banner-body">{error}</span>
             </div>
           ) : null}
-          <textarea
-            ref={textareaRef}
-            placeholder="Cover message (saved with your decision)…"
-            value={message}
-            onChange={(e) => {
-              setMessage(e.target.value);
-            }}
-          />
+          <div className="editor">
+            <RichTextInput
+              value={message}
+              placeholder="Cover message (saved with your decision)…"
+              takesFocus
+              onChange={setMessage}
+            />
+          </div>
         </Modal>
       ) : null}
     </>
