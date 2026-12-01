@@ -659,9 +659,7 @@ export default function DiffFileView({
         create.mutate({ target, body, resolved });
       }}
       onCancel={() => ctx.setEditingTarget(null)}
-      onDirtyChange={(dirty) => {
-        ctx.setEditorDirty(dirty);
-      }}
+      onDirtyChange={ctx.setEditorDirty}
     />
   );
 
