@@ -31,3 +31,6 @@ window.ResizeObserver = class {
 Range.prototype.getClientRects = () =>
   [new DOMRect()] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
+
+// jsdom has no layout, so it has no scroll either.
+Element.prototype.scrollIntoView = ignore;
