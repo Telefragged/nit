@@ -13,8 +13,10 @@ import type { Lines } from "./diffLink";
 import { remarkDetails } from "./markdownDetails";
 import { sideText } from "./rendered";
 import {
+  alignAt,
   alignText,
   formatSourceMap,
+  opensFence,
   renderedSlice,
   type SourceMap,
   type SourcePlace,
@@ -59,11 +61,14 @@ export interface Part {
   chars?: [number, number];
 }
 
-const processor = unified()
+/** The parser of Markdown text: GitHub Flavored Markdown, with each
+ * collapsible group as one node (`remarkDetails`). */
+const markdownParser = unified()
   .use(remarkParse)
   .use(remarkGfm)
-  .use(remarkDetails)
-  .use(remarkRehype);
+  .use(remarkDetails);
+
+const processor = markdownParser().use(remarkRehype);
 
 const classesOf = (el: Element) =>
   [el.properties.className ?? []].flat().map(String);
@@ -131,10 +136,8 @@ function tagParts(
   );
   const text = code?.children[0];
   if (pos && node.tagName === "pre" && code && text?.type === "text") {
-    // The opening fence is the line above the code. Indented code has
-    // no fence.
-    const fenced = /^[\s>]*(```|~~~)/.test(lines[pos.start.line - 1] ?? "");
-    const first = pos.start.line + (fenced ? 1 : 0);
+    const fenced = opensFence(lines[pos.start.line - 1] ?? "");
+    const firstCodeLine = pos.start.line + (fenced ? 1 : 0);
     const lang = classesOf(code)
       .find((c) => c.startsWith("language-"))
       ?.slice("language-".length);
@@ -149,7 +152,7 @@ function tagParts(
           properties: { className: ["code-line"], dataLang: lang },
           children: [text],
         };
-        const n = first + i;
+        const n = firstCodeLine + i;
         const part = { node: line, lines: [n, n] as Lines };
         tag(line, part, lines);
         parts.push(part);
@@ -184,14 +187,8 @@ function tagParts(
 const isCodeLine = (el: Element) => classesOf(el).includes("code-line");
 
 function mapTexts(node: Element, source: string, texts: SourceText[]) {
-  const mapped = (text: Text) => {
-    const at = text.position;
-    if (at?.start.offset === undefined) return undefined;
-    return alignText(text.value, source.slice(at.start.offset, at.end.offset), {
-      line: at.start.line,
-      char: at.start.column - 1,
-    });
-  };
+  const mapped = (text: Text) =>
+    text.position && alignAt(text.value, source, text.position);
   const [only, ...rest] = node.children;
   const map = only?.type === "text" && rest.length === 0 && mapped(only);
   if (only?.type === "text" && map) {
