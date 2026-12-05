@@ -3,7 +3,9 @@
 //! The browser runs the same `nit_document` code as the server and the
 //! CLI, so the three agree on every merge.
 
-use nit_document::{Document, Reference, TextRange, ThreadId, Update, Version, Writer};
+use nit_document::{
+    Document, Reference, TextRange, ThreadAnchor, ThreadId, Update, Version, Writer,
+};
 use nit_types::domain::{CommentRange, FileAnchor, Thread};
 use wasm_bindgen::prelude::*;
 
@@ -51,8 +53,11 @@ fn position(text: &str, line: u64, char: u64) -> usize {
 }
 
 fn anchor(text: &str, range: TextRange) -> FileAnchor {
-    let (line, char) = place(text, range.start);
-    let Some(last) = range.end.checked_sub(1).filter(|last| *last >= range.start) else {
+    let (start, end) = range
+        .offsets_in(text)
+        .expect("a placed range is in its text");
+    let (line, char) = place(text, start);
+    let Some(last) = end.checked_sub(1).filter(|last| *last >= start) else {
         return FileAnchor::Line(line);
     };
     let (end_line, end_char) = place(text, last);
@@ -127,16 +132,12 @@ impl DocumentReplica {
     /// When `version` is not a version of this replica, or the threads
     /// fail to serialize.
     pub fn threads(&self, version: Option<String>) -> Result<JsValue, JsValue> {
-        let (text, threads) = match version {
-            Some(version) => {
-                let version = parsed(&version)?;
-                (
-                    self.document.text_at(&version).map_err(|e| error(&e))?,
-                    self.document.threads_at(&version).map_err(|e| error(&e))?,
-                )
-            }
-            None => (self.document.text(), self.document.threads()),
+        let version = match version {
+            Some(version) => parsed(&version)?,
+            None => self.document.version(),
         };
+        let text = self.document.text_at(&version).map_err(|e| error(&e))?;
+        let threads = self.document.threads_at(&version).map_err(|e| error(&e))?;
         let threads: Vec<Thread<ThreadId, FileAnchor>> = threads
             .into_iter()
             .map(|thread| Thread {
@@ -164,19 +165,22 @@ impl DocumentReplica {
         version: Option<String>,
     ) -> Result<String, JsError> {
         let range: CommentRange = serde_wasm_bindgen::from_value(range).map_err(|e| error(&e))?;
-        let version = version.map(|version| parsed(&version)).transpose()?;
-        let text = match &version {
-            Some(version) => self.document.text_at(version).map_err(|e| error(&e))?,
-            None => self.document.text(),
+        let version = match version {
+            Some(version) => parsed(&version)?,
+            None => self.document.version(),
         };
+        let text = self.document.text_at(&version).map_err(|e| error(&e))?;
         let start = position(&text, range.start_line(), range.start_char());
         let end = position(&text, range.end_line(), range.end_char());
-        let mut editor = self.document.editor(Writer::Reviewer);
-        let thread = match &version {
-            Some(version) => editor.comment_at(version, start, end, body),
-            None => editor.comment(start, end, body),
+        let anchor = ThreadAnchor {
+            version,
+            range: TextRange::of(&text, start, end),
         };
-        thread.map(|id| id.to_string()).map_err(|e| error(&e))
+        self.document
+            .editor(Writer::Reviewer)
+            .comment(&anchor, body)
+            .map(|id| id.to_string())
+            .map_err(|e| error(&e))
     }
 
     /// Adds the comment `body` to the thread `thread`, marks it as
@@ -252,7 +256,7 @@ mod tests {
 
     #[test]
     fn an_anchor_is_the_range_of_source_and_gives_its_positions() {
-        let range = TextRange { start: 15, end: 17 };
+        let range = TextRange::of(TEXT, 15, 17);
         let FileAnchor::Range(source) = anchor(TEXT, range) else {
             panic!("the range has text");
         };
@@ -273,7 +277,7 @@ mod tests {
 
     #[test]
     fn the_anchor_of_an_empty_range_is_its_line() {
-        let range = TextRange { start: 9, end: 9 };
+        let range = TextRange::of(TEXT, 9, 9);
         assert_eq!(anchor(TEXT, range), FileAnchor::Line(3));
     }
 }

@@ -6,6 +6,7 @@ use annotate_snippets::renderer::{DEFAULT_TERM_WIDTH, DecorStyle};
 use annotate_snippets::{AnnotationKind, Group, Level, Renderer, Snippet};
 use anyhow::Result;
 
+use nit_document::TextRange;
 use nit_types::diff::{FileLines, Line};
 use nit_types::domain::{
     ChangeNumber, CommentInput, CommentTarget, FileAnchor, LogAnchor, LogEntry, LogPayload,
@@ -98,19 +99,13 @@ fn quote_width() -> usize {
         .saturating_sub(INDENT)
 }
 
-/// A range of characters in a text: the line and the character of its
-/// start and of its end, all counted from 0.
-pub(crate) struct Span {
-    pub(crate) start: (u64, u64),
-    pub(crate) end: (u64, u64),
-}
-
-pub(crate) fn quote_text(path: &str, text: &str, span: &Span, body: &str) -> Option<String> {
+pub(crate) fn quote_text(path: &str, text: &str, range: TextRange, body: &str) -> Option<String> {
+    let number = |n: usize| u64::try_from(n).expect("a position fits a u64");
     let at = (
-        span.start.0,
-        span.end.0,
-        Some(span.start.1),
-        Some(span.end.1),
+        number(range.start.line),
+        number(range.end.line),
+        Some(number(range.start.character)),
+        Some(number(range.end.character)),
     );
     quote(path, at, (0..).zip(text.lines()), body, quote_width())
 }

@@ -15,6 +15,7 @@ const WRITERS: &str = "writers";
 const THREADS: &str = "threads";
 const START: &str = "start";
 const END: &str = "end";
+const VERSION: &str = "version";
 const RESOLVED: &str = "resolved";
 const COMMENTS: &str = "comments";
 const BODY: &str = "body";
@@ -156,8 +157,8 @@ pub enum ReplaceError {
 pub enum ThreadError {
     #[error("the range is empty")]
     EmptyRange,
-    #[error("the range ends after the text, which has {len} characters")]
-    RangeAfterText { len: usize },
+    #[error("the range is outside the text")]
+    RangeOutsideText,
     #[error("the comment is empty")]
     EmptyComment,
     #[error("the document has no such thread")]
@@ -217,25 +218,105 @@ impl Serialize for ThreadId {
     }
 }
 
-/// A range of the text of a document: the anchor of a thread.
-///
-/// The range follows its characters through later edits of the text.
+/// A place in a text: a line, and a character in that line. Both count
+/// from 0, and a character is a Unicode scalar value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct TextPosition {
+    pub line: usize,
+    pub character: usize,
+}
+
+/// A range of a text, from `start` to `end`, without the character
+/// at `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TextRange {
-    /// The first character of the range in the text. A position counts
-    /// Unicode scalar values.
-    pub start: usize,
-    /// The position after the last character of the range. It equals
-    /// `start` when edits removed every character of the range.
-    pub end: usize,
+    pub start: TextPosition,
+    pub end: TextPosition,
+}
+
+/// The place of a thread: a range of the text at one version of the
+/// document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ThreadAnchor {
+    /// A version of the document. A replica with the thread contains it.
+    pub version: Version,
+    pub range: TextRange,
 }
 
 /// A thread of a document: comments on a range of its text.
 ///
 /// A thread is part of the document: a replica stores it with the text,
 /// and an update contains it.
-pub type DocumentThread = Thread<ThreadId, TextRange>;
+pub type DocumentThread = Thread<ThreadId, ThreadAnchor>;
+
+/// A thread with its range in one text of its document. The range
+/// contains the characters of the thread that the text has. It is empty
+/// when the text has none of them.
+pub type PlacedThread = Thread<ThreadId, TextRange>;
+
+impl TextRange {
+    /// The range of the characters from `start` to `end` of `text`. An
+    /// offset counts Unicode scalar values.
+    #[must_use]
+    pub fn of(text: &str, start: usize, end: usize) -> TextRange {
+        TextRange {
+            start: TextPosition::of(text, start),
+            end: TextPosition::of(text, end),
+        }
+    }
+
+    /// The offsets of the start and the end of this range in `text`, or
+    /// `None` when `text` has no such place.
+    #[must_use]
+    pub fn offsets_in(self, text: &str) -> Option<(usize, usize)> {
+        Some((self.start.offset_in(text)?, self.end.offset_in(text)?))
+    }
+}
+
+impl TextPosition {
+    /// The place of the character at `offset` in `text`, or of the end
+    /// of `text`. An offset counts Unicode scalar values.
+    #[must_use]
+    pub fn of(text: &str, offset: usize) -> TextPosition {
+        text.chars().take(offset).fold(
+            TextPosition {
+                line: 0,
+                character: 0,
+            },
+            |at, c| {
+                if c == '\n' {
+                    TextPosition {
+                        line: at.line + 1,
+                        character: 0,
+                    }
+                } else {
+                    TextPosition {
+                        character: at.character + 1,
+                        ..at
+                    }
+                }
+            },
+        )
+    }
+
+    /// The offset of this place in `text`, or `None` when `text` has no
+    /// such place.
+    #[must_use]
+    pub fn offset_in(self, text: &str) -> Option<usize> {
+        let mut offset = 0;
+        for (n, line) in text.split('\n').enumerate() {
+            let len = line.chars().count();
+            if n == self.line {
+                return (self.character <= len).then_some(offset + self.character);
+            }
+            offset += len + 1;
+        }
+        None
+    }
+}
 
 /// One run of lines that differs between two versions of the text.
 ///
@@ -430,10 +511,10 @@ impl Document {
         runs
     }
 
-    /// The threads of the document, in the order of their ranges.
+    /// The threads of the document, the oldest first.
     #[must_use]
     pub fn threads(&self) -> Vec<DocumentThread> {
-        self.threads_on(&self.doc)
+        self.threads_where(|id, map| self.stored_anchor(id, map), |_| true, |_| false)
     }
 
     /// The threads on the text at `version`, with their ranges in that
@@ -444,8 +525,20 @@ impl Document {
     /// # Errors
     ///
     /// [`UnknownVersion`] if this replica lacks an edit of `version`.
-    pub fn threads_at(&self, version: &Version) -> Result<Vec<DocumentThread>, UnknownVersion> {
-        Ok(self.threads_on(&self.at(version)?))
+    pub fn threads_at(&self, version: &Version) -> Result<Vec<PlacedThread>, UnknownVersion> {
+        let on = self.at(version)?;
+        let text = on.get_text(TEXT).to_string();
+        let mut threads = self.threads_where(
+            |_, map| {
+                let start = position(&on, map, START)?;
+                let end = position(&on, map, END)?.max(start);
+                Some(TextRange::of(&text, start, end))
+            },
+            |_| true,
+            |_| false,
+        );
+        threads.sort_by_key(|thread| (thread.anchor.start, thread.anchor.end, thread.id.0));
+        Ok(threads)
     }
 
     /// The threads that `writer` changed after `version`, in the order
@@ -467,34 +560,33 @@ impl Document {
         let writer_of = self.writers();
         let by_writer = |peer: &PeerID| writer_of.get(peer) == Some(&writer);
         let added = |id: ID| by_writer(&id.peer) && !seen.includes_id(id);
-        Ok(self.threads_where(&self.doc, added, |map| {
-            resolved_of(map)
-                != then
-                    .try_get_map(map.id())
-                    .is_some_and(|old| resolved_of(&old))
-                && map
-                    .get_last_editor(RESOLVED)
-                    .is_some_and(|peer| by_writer(&peer))
-        }))
+        Ok(self.threads_where(
+            |id, map| self.stored_anchor(id, map),
+            added,
+            |map| {
+                resolved_of(map)
+                    != then
+                        .try_get_map(map.id())
+                        .is_some_and(|old| resolved_of(&old))
+                    && map
+                        .get_last_editor(RESOLVED)
+                        .is_some_and(|peer| by_writer(&peer))
+            },
+        ))
     }
 
-    /// The position of the one occurrence of `of` in the text, counted
-    /// in Unicode scalar values.
+    /// The anchor on the one occurrence of `of` in the text.
     ///
     /// # Errors
     ///
     /// [`ReplaceError`] if `of` is empty or does not occur exactly once.
-    pub fn position_of(&self, of: &str) -> Result<usize, ReplaceError> {
-        if of.is_empty() {
-            return Err(ReplaceError::Empty);
-        }
+    pub fn anchor_on(&self, of: &str) -> Result<ThreadAnchor, ReplaceError> {
         let text = self.text();
-        let mut found = text.match_indices(of);
-        match (found.next(), found.count()) {
-            (None, _) => Err(ReplaceError::NotFound),
-            (Some((at, _)), 0) => Ok(text[..at].chars().count()),
-            (Some(_), more) => Err(ReplaceError::Ambiguous(more + 1)),
-        }
+        let start = position_of(&text, of)?;
+        Ok(ThreadAnchor {
+            version: self.version(),
+            range: TextRange::of(&text, start, start + of.chars().count()),
+        })
     }
 
     /// Every line of the text at `to`, and every line that the text at
@@ -663,6 +755,23 @@ impl Document {
     }
 
     #[cfg(test)]
+    pub(crate) fn comment_0_4_0(&mut self, start: usize, end: usize, body: &str) {
+        let content = self.content();
+        let thread = self
+            .doc
+            .get_list(THREADS)
+            .push_container(LoroMap::new())
+            .unwrap();
+        let first = content.get_cursor(start, Side::Left).unwrap().encode();
+        let last = content.get_cursor(end - 1, Side::Right).unwrap().encode();
+        thread.insert(START, first).unwrap();
+        thread.insert(END, last).unwrap();
+        let comments = thread.insert_container(COMMENTS, LoroList::new()).unwrap();
+        add_comment(&comments, body);
+        self.editor(Writer::Reviewer).commit();
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_time_of_next_edit(&self, seconds: i64) {
         self.doc.set_next_commit_timestamp(seconds);
     }
@@ -675,29 +784,15 @@ impl Document {
         })
     }
 
-    fn threads_on(&self, text: &LoroDoc) -> Vec<DocumentThread> {
-        self.threads_where(text, |_| true, |_| false)
-    }
-
-    fn threads_where(
+    fn threads_where<A>(
         &self,
-        text: &LoroDoc,
+        anchor_of: impl Fn(ThreadId, &LoroMap) -> Option<A>,
         keeps_comment: impl Fn(ID) -> bool,
         keeps_without_comments: impl Fn(&LoroMap) -> bool,
-    ) -> Vec<DocumentThread> {
+    ) -> Vec<Thread<ThreadId, A>> {
         let writers = self.writers();
-        let mut threads: Vec<DocumentThread> = self
-            .thread_maps()
+        self.thread_maps()
             .filter_map(|(id, map)| {
-                let position = |key: &str| {
-                    let LoroValue::Binary(bytes) = map.get(key)?.into_value().ok()? else {
-                        return None;
-                    };
-                    let cursor = Cursor::decode(&bytes).ok()?;
-                    let at = text.get_cursor_pos(&cursor).ok()?.current;
-                    Some(at.pos + usize::from(at.side == Side::Right))
-                };
-                let (start, end) = (position(START)?, position(END)?);
                 let list = comments_of(&map)?;
                 let comments: Vec<Comment> = (0..list.len())
                     .filter_map(|n| self.comment_of(&writers, list.get(n)?, &keeps_comment))
@@ -707,22 +802,41 @@ impl Document {
                 }
                 Some(Thread {
                     id,
-                    anchor: TextRange {
-                        start,
-                        end: end.max(start),
-                    },
+                    anchor: anchor_of(id, &map)?,
                     resolved: resolved_of(&map),
                     comments,
                 })
             })
-            .collect();
-        threads.sort_by_key(|thread| (thread.anchor.start, thread.anchor.end, thread.id.0));
-        threads
+            .collect()
+    }
+
+    fn stored_anchor(&self, id: ThreadId, map: &LoroMap) -> Option<ThreadAnchor> {
+        let version = match value_of(map, VERSION) {
+            Some(LoroValue::String(version)) => version.parse().ok()?,
+            _ => self.version_0_4_0(id)?,
+        };
+        let then = self.at(&version).ok()?;
+        let start = position(&then, map, START)?;
+        let end = position(&then, map, END)?.max(start);
+        let range = TextRange::of(&then.get_text(TEXT).to_string(), start, end);
+        Some(ThreadAnchor { version, range })
+    }
+
+    /// The version of a thread that nit 0.4.0 wrote: the version before
+    /// the edit that started the thread.
+    fn version_0_4_0(&self, id: ThreadId) -> Option<Version> {
+        let started = self.doc.get_change(id.0)?;
+        Some(if started.id == id.0 {
+            Version(started.deps.clone())
+        } else {
+            Version(Frontiers::from(ID::new(id.0.peer, id.0.counter - 1)))
+        })
     }
 
     fn at(&self, version: &Version) -> Result<LoroDoc, UnknownVersion> {
-        if !self.contains(version) {
-            return Err(UnknownVersion);
+        let vector = self.vector(version).ok_or(UnknownVersion)?;
+        if vector == self.doc.oplog_vv() {
+            return Ok(self.doc.clone());
         }
         Ok(self
             .doc
@@ -789,6 +903,35 @@ impl Document {
                 "the document records no writer for replica {peer}"
             );
         }
+    }
+}
+
+fn value_of(map: &LoroMap, key: &str) -> Option<LoroValue> {
+    map.get(key)?.into_value().ok()
+}
+
+/// The offset in the text of `doc` of the cursor that `thread` stores
+/// under `key`.
+fn position(doc: &LoroDoc, thread: &LoroMap, key: &str) -> Option<usize> {
+    let LoroValue::Binary(bytes) = value_of(thread, key)? else {
+        return None;
+    };
+    let at = doc
+        .get_cursor_pos(&Cursor::decode(&bytes).ok()?)
+        .ok()?
+        .current;
+    Some(at.pos + usize::from(at.side == Side::Right))
+}
+
+fn position_of(text: &str, of: &str) -> Result<usize, ReplaceError> {
+    if of.is_empty() {
+        return Err(ReplaceError::Empty);
+    }
+    let mut found = text.match_indices(of);
+    match (found.next(), found.count()) {
+        (None, _) => Err(ReplaceError::NotFound),
+        (Some((at, _)), 0) => Ok(text[..at].chars().count()),
+        (Some(_), more) => Err(ReplaceError::Ambiguous(more + 1)),
     }
 }
 
@@ -878,7 +1021,7 @@ impl Editor<'_> {
     ///
     /// As [`Editor::splice`].
     pub fn replace(&mut self, old: &str, new: &str) -> Result<(), ReplaceError> {
-        let at = self.document.position_of(old)?;
+        let at = position_of(&self.document.text(), old)?;
         self.splice_difference(at, old, new);
         Ok(())
     }
@@ -896,50 +1039,63 @@ impl Editor<'_> {
         self.splice_difference(0, &old, text);
     }
 
-    /// Starts a thread on the characters from `start` to `end`, without
-    /// `end`, with one comment. A position counts Unicode scalar values.
+    /// Starts a thread on `anchor` with one comment.
     ///
     /// # Errors
     ///
-    /// [`ThreadError`] if the range is empty or ends after the text, or
-    /// if `body` is only whitespace. The replica is then unchanged.
+    /// [`ThreadError`] if this replica lacks an edit of the version of
+    /// `anchor`, if the range is empty or outside the text at that
+    /// version, or if `body` is only whitespace. The replica is then
+    /// unchanged.
     ///
     /// # Panics
     ///
-    /// As [`Editor::splice`].
-    pub fn comment(
-        &mut self,
-        start: usize,
-        end: usize,
-        body: &str,
-    ) -> Result<ThreadId, ThreadError> {
-        let content = self.document.content();
-        self.comment_on(&content, start, end, body)
-    }
-
-    /// Starts a thread as [`Editor::comment`] does, on characters of the
-    /// text at `version`. The positions count in that text.
-    ///
-    /// # Errors
-    ///
-    /// [`ThreadError`] as [`Editor::comment`], or if this replica lacks
-    /// an edit of `version`. The replica is then unchanged.
-    ///
-    /// # Panics
-    ///
-    /// As [`Editor::splice`].
-    pub fn comment_at(
-        &mut self,
-        version: &Version,
-        start: usize,
-        end: usize,
-        body: &str,
-    ) -> Result<ThreadId, ThreadError> {
-        let then = self
+    /// If Loro returns no cursor for a position of the range in the text
+    /// at the version of `anchor`, or returns an error when it stores the
+    /// thread.
+    pub fn comment(&mut self, anchor: &ThreadAnchor, body: &str) -> Result<ThreadId, ThreadError> {
+        let content = self
             .document
-            .at(version)
-            .map_err(|UnknownVersion| ThreadError::UnknownVersion)?;
-        self.comment_on(&then.get_text(TEXT), start, end, body)
+            .at(&anchor.version)
+            .map_err(|UnknownVersion| ThreadError::UnknownVersion)?
+            .get_text(TEXT);
+        let text = content.to_string();
+        let (start, end) = anchor
+            .range
+            .offsets_in(&text)
+            .ok_or(ThreadError::RangeOutsideText)?;
+        if end <= start {
+            return Err(ThreadError::EmptyRange);
+        }
+        if body.trim().is_empty() {
+            return Err(ThreadError::EmptyComment);
+        }
+        let cursor = |at: usize, side: Side| {
+            content
+                .get_cursor(at, side)
+                .expect("the position is inside the text")
+                .encode()
+        };
+        let (first, last) = (cursor(start, Side::Left), cursor(end - 1, Side::Right));
+        let thread = self
+            .document
+            .doc
+            .get_list(THREADS)
+            .push_container(LoroMap::new())
+            .expect("a list accepts a container");
+        thread
+            .insert(VERSION, anchor.version.to_string())
+            .expect("a map accepts a value");
+        thread.insert(START, first).expect("a map accepts a value");
+        thread.insert(END, last).expect("a map accepts a value");
+        let comments = thread
+            .insert_container(COMMENTS, LoroList::new())
+            .expect("a map accepts a container");
+        add_comment(&comments, body);
+        self.commit();
+        Ok(ThreadId(
+            edit_of(&thread.id()).expect("an attached map has an edit"),
+        ))
     }
 
     /// Adds a comment to `thread`, marks it as resolved or as open
@@ -1009,48 +1165,6 @@ impl Editor<'_> {
 }
 
 impl Editor<'_> {
-    fn comment_on(
-        &mut self,
-        content: &LoroText,
-        start: usize,
-        end: usize,
-        body: &str,
-    ) -> Result<ThreadId, ThreadError> {
-        let len = content.len_unicode();
-        if end <= start {
-            return Err(ThreadError::EmptyRange);
-        }
-        if end > len {
-            return Err(ThreadError::RangeAfterText { len });
-        }
-        if body.trim().is_empty() {
-            return Err(ThreadError::EmptyComment);
-        }
-        let cursor = |at: usize, side: Side| {
-            content
-                .get_cursor(at, side)
-                .expect("the position is inside the text")
-                .encode()
-        };
-        let (first, last) = (cursor(start, Side::Left), cursor(end - 1, Side::Right));
-        let thread = self
-            .document
-            .doc
-            .get_list(THREADS)
-            .push_container(LoroMap::new())
-            .expect("a list accepts a container");
-        thread.insert(START, first).expect("a map accepts a value");
-        thread.insert(END, last).expect("a map accepts a value");
-        let comments = thread
-            .insert_container(COMMENTS, LoroList::new())
-            .expect("a map accepts a container");
-        add_comment(&comments, body);
-        self.commit();
-        Ok(ThreadId(
-            edit_of(&thread.id()).expect("an attached map has an edit"),
-        ))
-    }
-
     fn commit(&mut self) {
         let doc = &self.document.doc;
         let (writers, peer) = (doc.get_map(WRITERS), doc.peer_id().to_string());
