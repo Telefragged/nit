@@ -29,7 +29,8 @@ pub const MERGE_COMMIT_ERROR: &str =
 ///
 /// # Panics
 ///
-/// Never: git spells an object name in 40 hex characters.
+/// If git spells the object name in other than 40 hex characters, as a
+/// repository with SHA-256 object names does.
 #[must_use]
 pub fn sha_of(oid: Oid) -> Sha {
     Sha::new(oid.to_string()).expect("git spells an object name as 40 hex characters")
