@@ -425,7 +425,7 @@ impl Followed for DocumentFollower {
             format!(
                 "{DOCUMENT_LEAD}\n\ndocument {document}  version {version}  since {since}\n{}{}",
                 doc::render_edits(&edits),
-                doc::render_threads(document, &replica.text(), Writer::Reviewer, &threads)
+                doc::render_threads(document, &replica, Writer::Reviewer, &threads)
             )
         });
         self.forwarded.insert(document, version.clone());

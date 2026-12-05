@@ -4,7 +4,7 @@ mod runs;
 mod stored;
 mod threads;
 
-use crate::{Document, Edit, Writer};
+use crate::{Document, Edit, TextRange, ThreadAnchor, Version, Writer};
 
 fn fork(base: &Document, peer: u64) -> Document {
     Document::load(&base.save())
@@ -36,6 +36,17 @@ fn applied(old: &str, edits: &[Edit]) -> String {
     }
     result.extend(lines[next..].iter().copied());
     result
+}
+
+fn anchor_at(replica: &Document, version: &Version, start: usize, end: usize) -> ThreadAnchor {
+    ThreadAnchor {
+        version: version.clone(),
+        range: TextRange::of(&replica.text_at(version).unwrap(), start, end),
+    }
+}
+
+fn anchor(replica: &Document, start: usize, end: usize) -> ThreadAnchor {
+    anchor_at(replica, &replica.version(), start, end)
 }
 
 fn written(text: &str) -> Document {

@@ -138,9 +138,10 @@ fn the_author_comments_and_answers_a_thread() {
     let (_, before) = show(&server, &g, None);
     let mut reviewer = replica(&server, 1);
     let start = reviewer.version();
+    let anchor = reviewer.anchor_on("Two.").unwrap();
     let thread = reviewer
         .editor(Writer::Reviewer)
-        .comment(5, 9, "Why two?")
+        .comment(&anchor, "Why two?")
         .unwrap();
     let (st, res) = post(&server, 1, &reviewer, &start);
     assert_eq!(st, 200, "{res}");

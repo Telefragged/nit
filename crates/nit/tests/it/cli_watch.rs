@@ -219,9 +219,10 @@ fn watch_posts_the_comments_of_a_sent_document_to_the_inbox() {
     let mut reviewer = replica(&server, 1);
     let start = reviewer.version();
     let [of_author] = reviewer.threads().try_into().expect("one thread");
+    let anchor = reviewer.anchor_on("small").unwrap();
     let mut editor = reviewer.editor(Writer::Reviewer);
     editor.reply(of_author.id, "Which plan?", None).unwrap();
-    let started = editor.comment(16, 21, "How small?\nIn lines.").unwrap();
+    let started = editor.comment(&anchor, "How small?\nIn lines.").unwrap();
     let (st, res) = post(&server, 1, &reviewer, &start);
     assert_eq!(st, 200, "{res}");
     send(&server, &reviewer);

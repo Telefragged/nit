@@ -28,7 +28,9 @@ fn write_wire_types() {
         crate::Version,
         crate::Run,
         crate::ThreadId,
+        crate::TextPosition,
         crate::TextRange,
+        crate::ThreadAnchor,
         crate::wire::DocumentNumber,
         crate::wire::CreateDocument,
         crate::wire::DocumentSummary,
@@ -39,7 +41,7 @@ fn write_wire_types() {
     );
     out.push_str(
         "/**\n * A thread of a document (`DocumentThread`).\n */\n\
-         export type DocumentThread = Thread<ThreadId, TextRange>;\n",
+         export type DocumentThread = Thread<ThreadId, ThreadAnchor>;\n",
     );
     std::fs::write(path, out).expect("write document.gen.ts");
 }

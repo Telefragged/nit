@@ -113,21 +113,27 @@ export type Run = {
 export type ThreadId = string;
 
 /**
- * A range of the text of a document: the anchor of a thread.
- *
- * The range follows its characters through later edits of the text.
+ * A place in a text: a line, and a character in that line. Both count
+ * from 0, and a character is a Unicode scalar value.
  */
-export type TextRange = {
+export type TextPosition = { line: number; character: number };
+
+/**
+ * A range of a text, from `start` to `end`, without the character
+ * at `end`.
+ */
+export type TextRange = { start: TextPosition; end: TextPosition };
+
+/**
+ * The place of a thread: a range of the text at one version of the
+ * document.
+ */
+export type ThreadAnchor = {
   /**
-   * The first character of the range in the text. A position counts
-   * Unicode scalar values.
+   * A version of the document. A replica with the thread contains it.
    */
-  start: number;
-  /**
-   * The position after the last character of the range. It equals
-   * `start` when edits removed every character of the range.
-   */
-  end: number;
+  version: Version;
+  range: TextRange;
 };
 
 /**
@@ -210,4 +216,4 @@ export type DocumentSent = { document: DocumentNumber; version: Version };
 /**
  * A thread of a document (`DocumentThread`).
  */
-export type DocumentThread = Thread<ThreadId, TextRange>;
+export type DocumentThread = Thread<ThreadId, ThreadAnchor>;
