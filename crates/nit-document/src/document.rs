@@ -398,7 +398,9 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Never: Loro encodes every document.
+    /// If Loro returns an error when it encodes the snapshot, for example
+    /// because a block of the history that [`Document::load`] or
+    /// [`Document::merge`] took in is corrupt.
     #[must_use]
     pub fn save(&self) -> Vec<u8> {
         self.doc
@@ -424,7 +426,9 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Never: Loro encodes the updates of every document.
+    /// If Loro returns an error when it encodes the update, for example
+    /// because a block of the history that [`Document::load`] or
+    /// [`Document::merge`] took in is corrupt.
     #[must_use]
     pub fn updates_since(&self, version: &Version) -> Update {
         Update(
@@ -460,7 +464,8 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Never: the replica has every edit that it lists.
+    /// If Loro returns no version vector for the last edits of the
+    /// replica, which its own version vector lists.
     #[must_use]
     pub fn last_edit_by(&self, writer: Writer) -> Version {
         let writers = self.writers();
@@ -484,7 +489,9 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Never: every edit of a replica has a writer and a valid time.
+    /// If the replica contains an edit of no writer, or an edit with a
+    /// time outside the range of [`jiff::Timestamp`], or if Loro returns
+    /// no change for an edit that its version vector lists.
     #[must_use]
     pub fn runs(&self) -> Vec<Run> {
         let writers = self.writers();
@@ -636,7 +643,8 @@ impl Document {
     ///
     /// # Panics
     ///
-    /// Never: the document keeps its full history.
+    /// If Loro cannot fork the replica at `version`, for example because
+    /// a block of the history is corrupt.
     pub fn text_at(&self, version: &Version) -> Result<String, UnknownVersion> {
         Ok(self.at(version)?.get_text(TEXT).to_string())
     }
