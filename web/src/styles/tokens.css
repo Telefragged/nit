@@ -65,9 +65,16 @@
   --color-drift-del-gutter: light-dark(#e4d8fb, rgb(176 140 245 / 20%));
   --color-drift-del-intraline: light-dark(#cfbaf7, rgb(176 140 245 / 30%));
 
-  /* Syntax: two hues, and neither is a diff hue or the mark. */
-  --color-syntax-keyword: light-dark(#6b4fb0, #b8a9e8);
-  --color-syntax-string: light-dark(#0b7a75, #7cc7c1);
+  /* Syntax: the Vitesse palette. */
+  --color-syntax-keyword: light-dark(#1e754f, #4d9375);
+  --color-syntax-operator: light-dark(#ab5959, #cb7676);
+  --color-syntax-function: light-dark(#59873a, #80a665);
+  --color-syntax-type: light-dark(#2e8f82, #5da994);
+  --color-syntax-string: light-dark(#b56959, #c98a7d);
+  --color-syntax-number: light-dark(#2f798a, #4c9a91);
+  --color-syntax-constant: light-dark(#a65e2b, #c99076);
+  --color-syntax-variable: light-dark(#b07d48, #bd976a);
+  --color-syntax-property: light-dark(#998418, #b8a965);
 
   /* Change graph: a per-lane branch palette (gleisbau-style — a whole
      branch carries one color). No lane is yellow. */
