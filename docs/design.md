@@ -8,7 +8,7 @@ The rules for the look of the web UI. `web/src/styles/tokens.css` defines the to
 - **Chrome is neutral.** Bars, borders, text, the current row and a linked line use the neutral tokens. A link has the color of the text. A link in prose also has an underline.
 - **Four hues are diff data.** Green and red are the additions and deletions of the author. Blue and purple are rebase drift: the lines that a rebase added and removed.
 - **A change status reuses three of them.** Approved is green, changes requested is red, and merged is purple. Pending is yellow. Every other status is gray.
-- **Syntax colors are quiet.** A keyword is violet, a string or a literal is teal, and a comment is gray. No token is red, orange, yellow or green, so no token has the color of a deletion, a mark or an addition.
+- **Syntax colors are muted.** They are the Vitesse palette, which has less saturation than the diff hues and the mark. A keyword is green, a function is a lighter green, a type is teal, a string is red-brown, and a comment is gray. The background of a line shows an addition, a deletion or a mark, so the color of a token does not.
 
 ## Threads
 

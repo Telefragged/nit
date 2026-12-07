@@ -1,18 +1,58 @@
-/* highlight.js token colors. A token without a rule here keeps the color
-   of the code around it. */
+/* highlight.js token colors, after the scopes of the Vitesse theme. A token
+   without a rule here keeps the color of the code around it. */
 
 .hljs-keyword,
+.hljs-literal,
+.hljs-name,
 .hljs-selector-tag,
-.hljs-tag {
+.hljs-section,
+.hljs-code {
   color: var(--color-syntax-keyword);
+}
+
+.hljs-operator {
+  color: var(--color-syntax-operator);
+}
+
+.hljs-title {
+  color: var(--color-syntax-function);
+}
+
+.hljs-type,
+.hljs-title.class_ {
+  color: var(--color-syntax-type);
 }
 
 .hljs-string,
 .hljs-regexp,
-.hljs-symbol,
-.hljs-number,
-.hljs-literal {
+.hljs-link {
   color: var(--color-syntax-string);
+}
+
+.hljs-number {
+  color: var(--color-syntax-number);
+}
+
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable.constant_ {
+  color: var(--color-syntax-constant);
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--color-syntax-variable);
+}
+
+.hljs-built_in,
+.hljs-attr,
+.hljs-attribute,
+.hljs-property {
+  color: var(--color-syntax-property);
 }
 
 .hljs-comment,
@@ -22,12 +62,17 @@
 }
 
 .hljs-meta,
-.hljs-bullet {
+.hljs-tag,
+.hljs-punctuation {
   color: var(--color-muted-foreground);
 }
 
 .hljs-section {
   font-weight: 600;
+}
+
+.hljs-link {
+  text-decoration: underline;
 }
 
 .hljs-addition {
