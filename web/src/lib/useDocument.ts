@@ -7,10 +7,13 @@ import { followDocument } from "../api/documentStream";
 import { errorMessage } from "./utils";
 import { DocumentReplica } from "./wasm";
 
+const MAX_POST_DELAY_MS = 1000;
+
 interface Live {
   replica: DocumentReplica;
   synced: Version;
   posts: Promise<void>;
+  pendingPost?: ReturnType<typeof setTimeout>;
 }
 
 /** A thread of a document, as the replica returns it: its anchor is the
@@ -30,23 +33,26 @@ export interface LiveDocument {
   error: unknown;
   /** Why the last edit did not reach the server, or null. */
   failure: string | null;
-  /** Changes the text of the replica to `text`, as one splice, and posts
-   * the edit. */
+  /** Changes the text of the replica to `text`, as one splice. The
+   * edit goes to the server in the next post, at most one second
+   * later. */
   edit: (text: string) => void;
   /** The open threads on the text at a version of the replica. */
   threadsAt: (version: Version) => readonly DocumentThread[];
   /** Starts a thread with the comment `body` on a range of the source
-   * of the text, or of the text at `version`, and posts the edit.
-   * Returns the id of the thread. */
+   * of the text, or of the text at `version`. The edit goes to the
+   * server as an edit of the text does. Returns the id of the thread. */
   comment: (
     range: CommentRange,
     body: string,
     version?: Version,
   ) => ThreadId | undefined;
   /** Adds the comment `body` to a thread, marks it as resolved or as
-   * open again, or both, and posts the edit. */
+   * open again, or both. The edit goes to the server as an edit of the
+   * text does. */
   reply: (thread: ThreadId, body: string, resolved?: boolean) => void;
-  /** Resolves after the post of every edit so far. */
+  /** Posts the edits that wait for the next post. Resolves after the
+   * post of every edit so far. */
   posted: () => Promise<void>;
   /** Every line of the texts at two versions of the replica, as the
    * lines of a diff from `from` to `to`. */
@@ -64,7 +70,9 @@ const NO_THREADS: readonly DocumentThread[] = [];
 /** The reviewer's replica of document `number`, live.
  *
  * The hook loads the snapshot into a replica and merges each update of
- * the document stream. The WebAssembly module must be ready (FoldReady). */
+ * the document stream. It posts the edits of the replica one time per
+ * second, and when the page unmounts or closes. The WebAssembly module
+ * must be ready (FoldReady). */
 export function useDocument(number: number): LiveDocument {
   const live = useRef<Live | null>(null);
   const [shown, setShown] = useState<{
@@ -96,9 +104,38 @@ export function useDocument(number: number): LiveDocument {
     [number],
   );
 
+  const post = useCallback(
+    (keepalive = false) => {
+      const doc = live.current;
+      if (doc?.pendingPost === undefined) return;
+      clearTimeout(doc.pendingPost);
+      doc.pendingPost = undefined;
+      const version = doc.replica.version();
+      const update = doc.replica.updates_since(doc.synced);
+      // The page that closes runs no later task, so its post starts here.
+      const sent = keepalive
+        ? postDocumentUpdate(number, update, true)
+        : doc.posts.then(() => postDocumentUpdate(number, update));
+      doc.posts = sent.then(
+        () => {
+          doc.synced = version;
+          setFailure(null);
+        },
+        (error: unknown) => {
+          setFailure(errorMessage(error));
+        },
+      );
+    },
+    [number],
+  );
+
   useEffect(() => {
     let stop: (() => void) | undefined;
     let closed = false;
+    const postBeforeClose = () => {
+      post(true);
+    };
+    window.addEventListener("pagehide", postBeforeClose);
     getDocumentSnapshot(number)
       .then((snapshot) => {
         if (closed) return;
@@ -125,11 +162,13 @@ export function useDocument(number: number): LiveDocument {
       });
     return () => {
       closed = true;
+      window.removeEventListener("pagehide", postBeforeClose);
       stop?.();
+      post();
       live.current?.replica.free();
       live.current = null;
     };
-  }, [number, show]);
+  }, [number, show, post]);
 
   const write = useCallback(
     (edit: (replica: DocumentReplica) => void) => {
@@ -139,21 +178,9 @@ export function useDocument(number: number): LiveDocument {
       edit(doc.replica);
       if (doc.replica.version() === before) return;
       show(doc.replica);
-      const version = doc.replica.version();
-      const update = doc.replica.updates_since(doc.synced);
-      doc.posts = doc.posts
-        .then(() => postDocumentUpdate(number, update))
-        .then(
-          () => {
-            doc.synced = version;
-            setFailure(null);
-          },
-          (error: unknown) => {
-            setFailure(errorMessage(error));
-          },
-        );
+      doc.pendingPost ??= setTimeout(post, MAX_POST_DELAY_MS);
     },
-    [number, show],
+    [show, post],
   );
 
   const edit = useCallback(
@@ -193,10 +220,10 @@ export function useDocument(number: number): LiveDocument {
     [loaded],
   );
 
-  const posted = useCallback(
-    () => live.current?.posts ?? Promise.resolve(),
-    [],
-  );
+  const posted = useCallback(() => {
+    post();
+    return live.current?.posts ?? Promise.resolve();
+  }, [post]);
 
   const lines = useCallback(
     (from: Version, to: Version) =>

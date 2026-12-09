@@ -27,8 +27,8 @@ import { ErrorPanel } from "./NotFound";
 
 /** A document: its text, live, as rich text that reviewers edit in
  * place. Edits of authors, and of reviewers in other tabs, show as they
- * arrive. Each edit on this page goes to the server at once. Authors
- * learn of the edits when a reviewer sends the document.
+ * arrive. The edits on this page go to the server one time per second.
+ * Authors learn of the edits when a reviewer sends the document.
  *
  * A button of the bar opens the history of the document: its versions,
  * in a popover. A press on a version shows the text at that version,
