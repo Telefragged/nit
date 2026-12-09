@@ -49,7 +49,7 @@ User-invoked workflows built on the skills above.
 | `/nit:install` | Set nit up for this project: make the `nit` CLI reachable, register the repo, ensure commits get a Change-Id, and record the project's approve action in `CLAUDE.md`/`AGENTS.md`. |
 | `/nit:goal`    | Pursue a goal to completion without blocking on questions — decide, implement, and annotate the decision on the exact lines for the reviewer, then keep going.                    |
 | `/nit:fork`    | Facing several viable approaches? Fork into parallel sub-agents, implement each variation, and push them all as separate changes to compare.                                      |
-| `/nit:plan`    | Push the plan as a reviewable commit and raise every open question as an inline comment, then implement once it's approved.                                                       |
+| `/nit:plan`    | Write the plan as a document with each open question as a thread, and record each deviation of the implementation in the document with a thread.                                  |
 
 `/nit:goal`, `/nit:fork`, and `/nit:plan` turn off the question prompt: an
 unclear point becomes an annotation on the code or plan, not an interruption.

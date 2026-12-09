@@ -1,108 +1,79 @@
 ---
 name: plan
-description: Plan mode for nit. Use it for the same work that warrants Claude Code's plan mode — a new feature, a refactor, several viable approaches, a multi-file or architectural change, or requirements you can only pin down by exploring first. You research read-only and form the plan as plan mode would, but instead of presenting it to the user you push it as a reviewable commit (plan/<name>.md) and raise every question you'd have asked as an inline comment on it. Implement once nit approves it. Skip it for a one-line or obvious fix and for pure research.
+description: Plan a change in nit before its code exists. Use it for a new feature, a refactor, a change to an API, several viable approaches, or requirements that you can only define after you explore the code. You research read-only and write the plan as a nit document, with each open question as a thread on the text that it concerns. Whoever implements the plan records each deviation in the document with a thread.
 disallowed-tools: AskUserQuestion, EnterPlanMode, ExitPlanMode
 ---
 
-# /nit:plan — the plan is a reviewable commit
+# /nit:plan: the plan is a document
 
-This is Claude Code's plan mode with one wire moved. Plan mode runs
-`EnterPlanMode` → research read-only → `ExitPlanMode`, and `ExitPlanMode`
-**presents the plan to the user** for an approve/reject prompt. Here you keep
-everything plan mode does — the research discipline, the complete plan, the
-sign-off gate before any code — but the plan is reviewed in nit, not in the
-chat. You push it as a commit (the **`lifecycle`** skill) and raise every open
-question as an inline comment on it (the **`comment`** skill). The reviewer
-signs off in nit; once it's approved, you implement it.
-
-Don't enter real plan mode here — `EnterPlanMode` and `ExitPlanMode` are off,
-along with `AskUserQuestion`. They can't do this job: real plan mode blocks the
-writes this flow depends on (the commit, the `nit push`, the comments), and its
-only exit presents to the user. This command _is_ the substitute — nit is where
-the plan is reviewed and where your questions are answered, so nothing goes to
-the user as a prompt.
+A plan is a nit document. Reviewers edit it and comment on it in the browser, and you answer there. You research read-only and write the complete plan. Each question for the user becomes a thread on the document. The **`document`** skill has the commands for a document.
 
 ## When this applies
 
-Reach for `/nit:plan` whenever getting sign-off on the approach before writing
-code would save a wrong-direction rewrite — the same bar as plan mode:
+Use `/nit:plan` when a review of the approach, before the code exists, prevents a rewrite:
 
 - a new feature, or a change to existing behavior
-- several plausible approaches with no obvious winner (if each is independently
-  worth _building_, that's `/nit:fork`, not a plan)
-- an architectural decision, or a change spanning more than a couple of files
-- requirements you can only pin down after exploring the code
+- a change to an API
+- several plausible approaches and no clear best one (if each is worth building, use `/nit:fork`)
+- an architectural decision, or a change in more than a few files
+- requirements that you can only define after you explore the code
 
-Skip it when plan mode would be overkill: a one-line or obvious fix, a single
-function with clear requirements, or a task the user already spelled out in
-detail. Pure research — "find where X happens", "explain this module" — isn't a
-plan; just answer.
+Skip it for a one-line or obvious fix, and for a task that the user specified in detail. Pure research, such as "find where X happens", gets an answer and no plan.
 
-## 1. Research (read-only)
+## 1. Research, read-only
 
-Explore and form the plan the way plan mode does: read widely, learn the
-existing patterns and architecture, and settle on an approach. Don't write
-implementation code yet — the only artifact at this stage is the plan document.
-The plan must be complete and unambiguous before you push it; an unknown becomes
-a comment (step 3), not a hedge buried in the prose.
+Read widely, learn the existing patterns and architecture, and select an approach.
 
-## 2. Push the plan as a commit
-
-Write the plan to Markdown under `plan/` (e.g. `plan/<short-name>.md`): the
-approach, the steps in order, the files you'll touch, and the trade-offs you
-weighed. A plan is a complete unit of work, so `nit push` it — that puts it in
-front of the reviewer, exactly where `ExitPlanMode` would have surfaced it to
-the user.
-
-## 3. Raise every question where it arises
-
-Every place you'd have stopped to ask — an assumption, an open choice, a gap, a
-"confirm?" — becomes a comment anchored to the **spot in the plan that raises
-it**: the step that makes the assumption, the trade-off line you're unsure of,
-the sentence naming the approach you'd swap. Leave each one unresolved.
+## 2. Write the plan as a document
 
 ```sh
-nit comment --change <id> --file plan/<name>.md --range 12:1-12:48 \
-  -m "Assuming we keep the existing API shape here — confirm?"
+nit doc new --title "Refresh token rotation" -F plan.md   # prints the number and the URL
 ```
 
-Don't gather the questions into an "Open questions" section at the end of the
-plan. A trailing list divorces each question from the thing it's about, so the
-reviewer weighs in without the surrounding context — and the section quietly
-becomes a dumping ground that lets the prose above it stay vague. Anchoring on
-the line that raises the question is what lands the reviewer's answer exactly
-where the decision lives — the whole reason the plan is reviewed in nit instead
-of as a chat prompt. Only when a question genuinely isn't about any one line —
-a concern about the plan as a whole — does a change-level comment become its
-right home.
+Give the user the URL. Write the text as the final proposal, complete and with one reading. Put in it what reviewers decide on:
 
-This is what replaces plan mode's approve/reject prompt: the reviewer reads the
-plan, answers each question on the line it sits on, and approves or requests
-changes — all in nit. Anchor as tightly as you can (range > line > change-level)
-per the `comment` skill.
+- the approach
+- each interface that the change adds or alters, in the form that its users see: signatures, routes, flags
+- the behavior that those users can rely on
+- what the change excludes
 
-## 4. End the turn and wait for the reviewer
+Leave the internals to the code.
 
-Pushing the plan and raising your questions is the move that, in plan mode,
-`ExitPlanMode` makes when it presents to the user and blocks. nit does not block
-you. Write no code until the reviewer answers. End the turn. The watch that the plugin starts delivers the reviewer's answers as a
-message, per the `lifecycle` skill.
+The plan is the specification of the implementation. An interface in the plan is complete: the implementation exposes that interface and nothing more. A guarantee in the plan is behavior that the implementation provides and that a test can observe.
 
-## 5. Refine, then implement — approval is _not_ a cue to land
+## 3. Put each question on the text that it concerns
 
-Drive the loop with the `lifecycle` skill. When feedback arrives, refine by
-amending the plan commit and pushing again; reply on each thread and resolve it.
+An assumption, an open choice or a gap becomes a thread on the sentence that contains it. Write that sentence as your recommendation. Put the question, the other options and your reason in the comment, and leave the thread open.
 
-When the chain reaches **`approved`** and your questions are resolved, the plan
-is signed off — and here "signed off" means **implement it**, not merge it. This
-is the one place the usual "approved → merge" reflex (the `lifecycle`/`merge`
-default) is **wrong**: a plan is a design artifact, not a shippable change.
-**Never run the approve action on a plan chain.** Landing the plan
-by itself drops a half-finished unit onto `main` and marks the plan change
-`merged` in nit — which has no unmerge, so you're left hand-resetting `main` to
-dig back out.
+```sh
+nit doc comment 7 --on "keeps the response shape of today" -F question.md
+```
 
-Instead, build the implementation commit by commit through nit, stacked on the
-plan commit in the same worktree (`/nit:goal` is the natural way to carry it the
-rest of the way). You land only once the **implementation** is approved, per
-this project's approve action — never the plan on its own.
+Do not collect the questions in a section at the end of the plan. A reviewer who answers a question there does not have the text that the question is about.
+
+## 4. End the turn
+
+End the turn. Reviewers edit the document, comment on it and send it, and the watch that the plugin starts delivers their edits and comments as a message.
+
+## 5. Answer each delivery
+
+For each delivery:
+
+- An edit by a reviewer is a decision. Keep it, and change the rest of the text to agree with it.
+- Answer each open thread. Change the text first, then reply. Resolve the thread when its point is in the text, and leave it open when reviewers must decide.
+
+## 6. Keep the document true
+
+The facts can change during the implementation: a signature does not compile, the code needs a rule that the plan lacks, a guarantee costs more than the plan assumed. When the implementation differs from the plan, whoever implements it does both of these, in the same turn as the code:
+
+1. Edit the document, so that it describes the implementation as it is.
+2. Start a thread on the edited text. The comment contains what the plan specified, what the implementation does, and why. Leave the thread open.
+
+```sh
+nit doc edit 7 --old "returns the stored notices" -F new-text.md
+nit doc comment 7 --on "returns a stream of notices" -F deviation.md
+```
+
+The thread shows reviewers each difference from the text that they reviewed. An addition is a deviation too: a public item, a route, a flag or a rule that the plan lacks.
+
+Below the text that a pushed change implements, add a reference to that change (the `document` skill, **References**).

@@ -7,7 +7,7 @@ description: Set nit up for this project — verify the server, ensure commits g
 
 Setup the user initiates. This is the interactive command — it prompts the user
 directly, unlike `/nit:goal`, `/nit:fork`, and `/nit:plan`, which never prompt
-and route everything through `nit comment`.
+and put each question in nit.
 
 **Work the steps below in order, one at a time** — don't read ahead and batch
 the decisions into one upfront plan or a single multi-question prompt. Do a
