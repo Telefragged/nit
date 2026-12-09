@@ -42,7 +42,7 @@ These signs indicate an API that consumers can use wrongly:
 - A default that is the unsafe choice, or one that consumers often change.
 - An input that the API accepts and fails on later. Reject the input at the first call.
 
-In Rust, put the correct use in the types, so that a wrong call does not compile: an `enum` in place of options that conflict, a constructor that validates, a guard or a typestate in place of a required order.
+In Rust, put the correct use in the types, so that a wrong call does not compile: an `enum` in place of options that conflict, a constructor that validates, a guard or a typestate in place of a required order. The `rust-types` skill has these tools.
 
 ## 3. Documentation is part of the design
 
