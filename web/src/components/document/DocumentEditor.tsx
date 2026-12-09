@@ -163,7 +163,8 @@ type FloatingTarget = { range: CommentRange } | { thread: ThreadId };
  * caret passes both as one unit.
  *
  * With `onEdit`, reviewers edit the text in place, and `onEdit` receives
- * the Markdown after each edit. When `text` changes, only the blocks
+ * the Markdown after each edit. The browser checks the spelling from the
+ * first edit on. When `text` changes, only the blocks
  * whose source differs change, so the caret stays in its block. A pasted
  * address of a reference goes in as that reference. With `onUpload`, a
  * dropped or pasted file uploads, and the reference that `onUpload`
@@ -196,6 +197,7 @@ export default function DocumentEditor({
   onUpload?: (file: File) => Promise<string>;
 }) {
   const editable = onEdit !== undefined;
+  const [edited, setEdited] = useState(false);
   const [floating, setFloating] = useState<{
     target: FloatingTarget;
     leaving: boolean;
@@ -252,7 +254,10 @@ export default function DocumentEditor({
     extensions: editorExtensions,
     editable,
     editorProps: {
-      attributes: { class: "rendered-markdown document-editor" },
+      attributes: {
+        class: "rendered-markdown document-editor",
+        spellcheck: String(edited),
+      },
       handlePaste: (_, event) => {
         const files = [...(event.clipboardData?.files ?? [])];
         const pasted = event.clipboardData?.getData("text/plain").trim() ?? "";
@@ -274,6 +279,7 @@ export default function DocumentEditor({
       },
     },
     onUpdate: ({ editor }) => {
+      setEdited(true);
       onEdit?.(documentText(editor.state.doc));
     },
   });
