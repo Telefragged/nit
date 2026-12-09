@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getDocumentSnapshot, postDocumentUpdate } from "../api/client";
 import type { Run, ThreadId, Version } from "../api/document.gen";
 import type { CommentRange, Line, Thread } from "../api/types";
-import type { LineOrRange } from "./comments";
 import { followDocument } from "../api/documentStream";
 import { errorMessage } from "./utils";
 import { DocumentReplica } from "./wasm";
@@ -17,8 +16,8 @@ interface Live {
 }
 
 /** A thread of a document, as the replica returns it: its anchor is the
- * range of its text in the source, or its line when the text is gone. */
-export type DocumentThread = Thread<ThreadId, LineOrRange>;
+ * range of its text in the source, or null when the text is gone. */
+export type DocumentThread = Thread<ThreadId, CommentRange | null>;
 
 /** The reviewer's replica of a document, with what it shows. */
 export interface LiveDocument {

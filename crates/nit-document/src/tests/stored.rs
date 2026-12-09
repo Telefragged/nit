@@ -1,18 +1,41 @@
 use std::fmt::Write;
 
-use crate::tests::{fork, sync, written};
+use crate::tests::{fork, placed, sync, written};
 use crate::{Document, Writer};
 
-const STORED: &[(&[u8], &str)] = &[(
-    include_bytes!("../../tests/snapshots/1.snapshot"),
-    include_str!("../../tests/snapshots/1.md"),
-)];
+struct Stored {
+    snapshot: &'static [u8],
+    text: &'static str,
+    text_of_open_threads: &'static [&'static str],
+}
+
+const STORED: &[Stored] = &[
+    Stored {
+        snapshot: include_bytes!("../../tests/snapshots/1.snapshot"),
+        text: include_str!("../../tests/snapshots/1.md"),
+        text_of_open_threads: &[],
+    },
+    Stored {
+        snapshot: include_bytes!("../../tests/snapshots/2.snapshot"),
+        text: include_str!("../../tests/snapshots/2.md"),
+        text_of_open_threads: &["Title"],
+    },
+];
 
 #[test]
 fn stored_snapshots_load() {
-    for (snapshot, text) in STORED {
+    for stored in STORED {
+        let Stored { snapshot, text, .. } = stored;
         let document = Document::load(snapshot).unwrap();
         assert_eq!(document.text(), *text);
+        let on: Vec<String> = placed(&document, &document.version())
+            .into_iter()
+            .map(|(_, range)| {
+                let (start, end) = range.unwrap();
+                text.chars().skip(start).take(end - start).collect()
+            })
+            .collect();
+        assert_eq!(on, stored.text_of_open_threads);
         assert_ne!(
             document.edits_since(&"-".parse().unwrap()).unwrap(),
             Vec::new()
@@ -31,6 +54,11 @@ fn write_snapshot() {
         "# Title\n\nFirst paragraph.\n\n[fold.rs](/changes/7?revision=1&file=src%2Ffold.rs&line=4-9)\n",
     );
     let mut reviewer = fork(&author, 2);
+    let title = reviewer.anchor_on("Title").unwrap();
+    reviewer
+        .editor(Writer::Reviewer)
+        .comment(&title, "Which plan?")
+        .unwrap();
     reviewer
         .editor(Writer::Reviewer)
         .replace("# Title", "# Title of the plan")
@@ -43,8 +71,8 @@ fn write_snapshot() {
 
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots");
     std::fs::create_dir_all(directory).unwrap();
-    std::fs::write(format!("{directory}/1.snapshot"), author.save()).unwrap();
-    std::fs::write(format!("{directory}/1.md"), author.text()).unwrap();
+    std::fs::write(format!("{directory}/2.snapshot"), author.save()).unwrap();
+    std::fs::write(format!("{directory}/2.md"), author.text()).unwrap();
 }
 
 const ROTATE: &str = "/changes/11?revision=1&file=src%2Fauth%2Frotate.rs&line=20-28";

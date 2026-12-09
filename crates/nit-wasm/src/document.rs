@@ -4,9 +4,9 @@
 //! CLI, so the three agree on every merge.
 
 use nit_document::{
-    Document, Reference, TextRange, ThreadAnchor, ThreadId, Update, Version, Writer,
+    Document, Reference, TextPosition, TextRange, ThreadAnchor, ThreadId, Update, Version, Writer,
 };
-use nit_types::domain::{CommentRange, FileAnchor, Thread};
+use nit_types::domain::{CommentRange, Thread};
 use wasm_bindgen::prelude::*;
 
 use crate::to_js;
@@ -42,28 +42,37 @@ fn places(text: &str) -> impl Iterator<Item = (u64, u64)> {
     })
 }
 
-fn place(text: &str, at: usize) -> (u64, u64) {
-    places(text).nth(at).unwrap_or((1, 0))
-}
-
 fn position(text: &str, line: u64, char: u64) -> usize {
     places(text)
         .position(|place| place >= (line, char))
         .unwrap_or(text.chars().count())
 }
 
-fn anchor(text: &str, range: TextRange) -> FileAnchor {
-    let (start, end) = range
-        .offsets_in(text)
-        .expect("a placed range is in its text");
-    let (line, char) = place(text, start);
-    let Some(last) = end.checked_sub(1).filter(|last| *last >= start) else {
-        return FileAnchor::Line(line);
-    };
-    let (end_line, end_char) = place(text, last);
-    let width = text.chars().nth(last).map_or(0, char::len_utf16) as u64;
-    CommentRange::new(line, char, end_line, end_char + width)
-        .map_or(FileAnchor::Line(line), FileAnchor::Range)
+fn utf16_column(line: &str, characters: usize) -> u64 {
+    let before = line.chars().take(characters);
+    before.map(char::len_utf16).sum::<usize>() as u64
+}
+
+fn end_on_line_of_last_character(lines: &[&str], end: TextPosition) -> (usize, u64) {
+    if end.character == 0 {
+        let line_break = 1;
+        let line = end.line - 1;
+        (line, utf16_column(lines[line], usize::MAX) + line_break)
+    } else {
+        (end.line, utf16_column(lines[end.line], end.character))
+    }
+}
+
+fn source_range(lines: &[&str], range: TextRange) -> Option<CommentRange> {
+    let TextRange { start, end } = range;
+    let (end_line, end_char) = end_on_line_of_last_character(lines, end);
+    CommentRange::new(
+        start.line as u64 + 1,
+        utf16_column(lines[start.line], start.character),
+        end_line as u64 + 1,
+        end_char,
+    )
+    .ok()
 }
 
 #[wasm_bindgen]
@@ -123,8 +132,8 @@ impl DocumentReplica {
     }
 
     /// The open threads of the document, in the order of their ranges:
-    /// a `Thread<ThreadId, FileAnchor>[]`. The anchor of each is the
-    /// range of its text in the source, or its line when the text is
+    /// a `Thread<ThreadId, CommentRange | null>[]`. The anchor of each
+    /// is the range of its text in the source, or null when the text is
     /// gone. With `version`, the open threads on the text at that
     /// version.
     ///
@@ -138,15 +147,16 @@ impl DocumentReplica {
             None => self.document.version(),
         };
         let text = self.document.text_at(&version).map_err(|e| error(&e))?;
+        let lines: Vec<&str> = text.split('\n').collect();
         let threads = self
             .document
             .open_threads_at(&version)
             .map_err(|e| error(&e))?;
-        let threads: Vec<Thread<ThreadId, FileAnchor>> = threads
+        let threads: Vec<Thread<ThreadId, Option<CommentRange>>> = threads
             .into_iter()
             .map(|thread| Thread {
                 id: thread.id,
-                anchor: anchor(&text, thread.anchor),
+                anchor: thread.anchor.and_then(|range| source_range(&lines, range)),
                 resolved: thread.resolved,
                 comments: thread.comments,
             })
@@ -259,11 +269,10 @@ mod tests {
     const TEXT: &str = "# Title\n\nFirst 😀 paragraph.\n";
 
     #[test]
-    fn an_anchor_is_the_range_of_source_and_gives_its_positions() {
+    fn a_source_range_gives_its_positions() {
         let range = TextRange::of(TEXT, 15, 17);
-        let FileAnchor::Range(source) = anchor(TEXT, range) else {
-            panic!("the range has text");
-        };
+        let lines: Vec<&str> = TEXT.split('\n').collect();
+        let source = source_range(&lines, range).expect("the range has text");
         assert_eq!(
             (source.start_line(), source.start_char()),
             (3, 6),
@@ -277,11 +286,11 @@ mod tests {
             ),
             (15, 17)
         );
-    }
-
-    #[test]
-    fn the_anchor_of_an_empty_range_is_its_line() {
-        let range = TextRange::of(TEXT, 9, 9);
-        assert_eq!(anchor(TEXT, range), FileAnchor::Line(3));
+        let line = source_range(&lines, TextRange::of(TEXT, 0, 8)).expect("the range has text");
+        assert_eq!(
+            (line.end_line(), line.end_char()),
+            (1, 8),
+            "the line break is on its line"
+        );
     }
 }
