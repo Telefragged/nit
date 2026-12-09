@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, test } from "vitest";
 import { referencesByLine } from "../../lib/reference";
 import type { DocumentThread } from "../../lib/useDocument";
+import { writeIn } from "../../test/richText";
 import DocumentEditor from "./DocumentEditor";
 
 const editor = (
@@ -43,6 +44,18 @@ test("a new text replaces only the blocks that differ", () => {
   expect(screen.getByText("First.")).toBe(first);
   expect(screen.getByText("Second, changed.")).toBeTruthy();
   expect(screen.getByText("Third.")).toBeTruthy();
+});
+
+test("the spellcheck starts at the first edit of the reviewer", () => {
+  const { container, rerender } = render(
+    editor("Frist.\n\n[change 11](/changes/11)\n"),
+  );
+  const field = container.querySelector(".document-editor");
+  expect(field?.getAttribute("spellcheck")).toBe("false");
+  rerender(editor("Frist.\n\nSecond.\n\n[change 11](/changes/11)\n"));
+  expect(field?.getAttribute("spellcheck")).toBe("false");
+  if (field) writeIn(field, "Third.");
+  expect(field?.getAttribute("spellcheck")).toBe("true");
 });
 
 test("a press on the text of a thread opens the thread, in a text that is not editable", () => {
