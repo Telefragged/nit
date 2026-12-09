@@ -525,21 +525,28 @@ impl Document {
     /// The threads of the document, the oldest first.
     #[must_use]
     pub fn threads(&self) -> Vec<DocumentThread> {
-        self.threads_where(|id, map| self.stored_anchor(id, map), |_| true, |_| false)
+        self.threads_where(
+            |_| true,
+            |id, map| self.stored_anchor(id, map),
+            |_| true,
+            |_| false,
+        )
     }
 
-    /// The threads on the text at `version`, with their ranges in that
-    /// text, in the order of the ranges. Each thread has its current
-    /// comments and state. A thread on text that the version lacks is
+    /// The open threads on the text at `version`, with their ranges in
+    /// that text, in the order of the ranges. The current state of a
+    /// thread selects it, for every `version`, and each thread has its
+    /// current comments. A thread on text that the version lacks is
     /// absent.
     ///
     /// # Errors
     ///
     /// [`UnknownVersion`] if this replica lacks an edit of `version`.
-    pub fn threads_at(&self, version: &Version) -> Result<Vec<PlacedThread>, UnknownVersion> {
+    pub fn open_threads_at(&self, version: &Version) -> Result<Vec<PlacedThread>, UnknownVersion> {
         let on = self.at(version)?;
         let text = on.get_text(TEXT).to_string();
         let mut threads = self.threads_where(
+            |map| !resolved_of(map),
             |_, map| {
                 let start = position(&on, map, START)?;
                 let end = position(&on, map, END)?.max(start);
@@ -572,6 +579,7 @@ impl Document {
         let by_writer = |peer: &PeerID| writer_of.get(peer) == Some(&writer);
         let added = |id: ID| by_writer(&id.peer) && !seen.includes_id(id);
         Ok(self.threads_where(
+            |_| true,
             |id, map| self.stored_anchor(id, map),
             added,
             |map| {
@@ -799,12 +807,14 @@ impl Document {
 
     fn threads_where<A>(
         &self,
+        keeps: impl Fn(&LoroMap) -> bool,
         anchor_of: impl Fn(ThreadId, &LoroMap) -> Option<A>,
         keeps_comment: impl Fn(ID) -> bool,
         keeps_without_comments: impl Fn(&LoroMap) -> bool,
     ) -> Vec<Thread<ThreadId, A>> {
         let writers = self.writers();
         self.thread_maps()
+            .filter(|(_, map)| keeps(map))
             .filter_map(|(id, map)| {
                 let list = comments_of(&map)?;
                 let comments: Vec<Comment> = (0..list.len())
