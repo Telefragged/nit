@@ -63,6 +63,7 @@ async function request<T = void>(
   path: string,
   body?: unknown,
   kind: keyof typeof decode = "json",
+  keepalive = false,
 ): Promise<T> {
   if (import.meta.env.VITE_MOCK) return (await mocked(method, path, body)) as T;
   const json = body !== undefined && !isBytes(body);
@@ -70,6 +71,7 @@ async function request<T = void>(
     method,
     headers: json ? { "Content-Type": "application/json" } : undefined,
     body: isBytes(body) ? body : json ? JSON.stringify(body) : undefined,
+    keepalive,
   });
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
@@ -224,11 +226,14 @@ export const getDocumentSnapshot = (number: DocumentNumber) =>
   );
 
 /** Merges the edits of a replica into the stored document. `update` is
- * the bytes of `DocumentReplica.updates_since`. */
+ * the bytes of `DocumentReplica.updates_since`. With `keepalive`, the
+ * browser completes the request after the page closes, and rejects an
+ * update above 64 KiB. */
 export const postDocumentUpdate = (
   number: DocumentNumber,
   update: Uint8Array,
-) => request("POST", `/documents/${number}/updates`, update);
+  keepalive = false,
+) => request("POST", `/documents/${number}/updates`, update, "json", keepalive);
 
 /** Sends `version` of a document to the author. */
 export const sendDocument = (number: DocumentNumber, version: Version) =>
