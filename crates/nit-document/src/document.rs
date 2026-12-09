@@ -1,9 +1,12 @@
+use std::cell::LazyCell;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use loro::cursor::{Cursor, Side};
 use loro::{
-    ContainerID, ContainerTrait, Counter, ExportMode, Frontiers, ID, Lamport, LoroDoc, LoroList,
-    LoroMap, LoroText, LoroValue, PeerID, ValueOrContainer, VersionVector,
+    ContainerID, ContainerTrait, Counter, ExpandType, ExportMode, Frontiers, ID, Lamport, LoroDoc,
+    LoroList, LoroMap, LoroText, LoroValue, PeerID, StyleConfig, TextDelta, ValueOrContainer,
+    VersionVector,
 };
 use nit_types::diff::Line;
 use nit_types::domain::{Comment, LineKind, Thread, Writer};
@@ -16,6 +19,7 @@ const THREADS: &str = "threads";
 const START: &str = "start";
 const END: &str = "end";
 const VERSION: &str = "version";
+const MARKED: &str = "marked";
 const RESOLVED: &str = "resolved";
 const COMMENTS: &str = "comments";
 const BODY: &str = "body";
@@ -253,9 +257,9 @@ pub struct ThreadAnchor {
 pub type DocumentThread = Thread<ThreadId, ThreadAnchor>;
 
 /// A thread with its range in one text of its document. The range
-/// contains the characters of the thread that the text has. It is empty
-/// when the text has none of them.
-pub type PlacedThread = Thread<ThreadId, TextRange>;
+/// contains the characters of the thread that the text has. It is
+/// `None` when the text has none of them.
+pub type PlacedThread = Thread<ThreadId, Option<TextRange>>;
 
 impl TextRange {
     /// The range of the characters from `start` to `end` of `text`. An
@@ -365,6 +369,9 @@ impl Document {
         let doc = LoroDoc::new();
         doc.set_record_timestamp(true);
         doc.set_change_merge_interval(0);
+        doc.config_default_text_style(Some(StyleConfig {
+            expand: ExpandType::None,
+        }));
         Document { doc }
     }
 
@@ -534,28 +541,43 @@ impl Document {
     }
 
     /// The open threads on the text at `version`, with their ranges in
-    /// that text, in the order of the ranges. The current state of a
-    /// thread selects it, for every `version`, and each thread has its
-    /// current comments. A thread on text that the version lacks is
-    /// absent.
+    /// that text, in the order of the ranges. The threads with no range
+    /// are last. The current state of a thread selects it, for every
+    /// `version`, and each thread has its current comments. A thread on
+    /// text that a writer inserted after `version` is absent.
     ///
     /// # Errors
     ///
     /// [`UnknownVersion`] if this replica lacks an edit of `version`.
     pub fn open_threads_at(&self, version: &Version) -> Result<Vec<PlacedThread>, UnknownVersion> {
         let on = self.at(version)?;
-        let text = on.get_text(TEXT).to_string();
+        let content = on.get_text(TEXT);
+        let text = content.to_string();
+        let place = places(&text);
+        let current = *version == self.version();
+        let marks = LazyCell::new(|| marks(&content));
         let mut threads = self.threads_where(
             |map| !resolved_of(map),
-            |_, map| {
-                let start = position(&on, map, START)?;
-                let end = position(&on, map, END)?.max(start);
-                Some(TextRange::of(&text, start, end))
+            |id, map| {
+                let (start, end) = if current && is_set(map, MARKED) {
+                    marks
+                        .get(&mark_key(id))
+                        .map_or((0, 0), |mark| cut_to_cursors(&content, map, mark))
+                } else {
+                    positions(&on, map)?
+                };
+                Some((start < end).then(|| TextRange {
+                    start: place(start),
+                    end: place(end),
+                }))
             },
             |_| true,
             |_| false,
         );
-        threads.sort_by_key(|thread| (thread.anchor.start, thread.anchor.end, thread.id.0));
+        threads.sort_by_key(|thread| {
+            let range = thread.anchor.map(|range| (range.start, range.end));
+            (range.is_none(), range, thread.id.0)
+        });
         Ok(threads)
     }
 
@@ -789,7 +811,8 @@ impl Document {
         thread.insert(END, last).unwrap();
         let comments = thread.insert_container(COMMENTS, LoroList::new()).unwrap();
         add_comment(&comments, body);
-        self.editor(Writer::Reviewer).commit();
+        self.record_writer(Writer::Reviewer);
+        self.doc.commit();
     }
 
     #[cfg(test)]
@@ -833,15 +856,48 @@ impl Document {
             .collect()
     }
 
+    /// Puts the mark of `thread` on the characters between its cursors
+    /// that the text has. From then on, the mark gives the range of the
+    /// thread in the text, and no lookup of a cursor is necessary. Loro
+    /// processes the history of the text again for each cursor on a
+    /// deleted character, and a mark has no such cost.
+    fn mark(&self, id: ThreadId, thread: &LoroMap) {
+        let Some((start, end)) = positions(&self.doc, thread) else {
+            return;
+        };
+        if start < end {
+            self.content()
+                .mark(start..end, &mark_key(id), true)
+                .expect("the range is inside the text");
+        }
+        thread.insert(MARKED, true).expect("a map accepts a value");
+    }
+
+    fn mark_open_threads_without_mark(&self) {
+        for (id, thread) in self.thread_maps() {
+            if !resolved_of(&thread) && !is_set(&thread, MARKED) {
+                self.mark(id, &thread);
+            }
+        }
+    }
+
+    fn record_writer(&self, writer: Writer) {
+        let (writers, peer) = (self.doc.get_map(WRITERS), self.doc.peer_id().to_string());
+        if writers.get(&peer).is_none() {
+            writers
+                .insert(&peer, writer.as_str())
+                .expect("a map accepts a value");
+        }
+    }
+
     fn stored_anchor(&self, id: ThreadId, map: &LoroMap) -> Option<ThreadAnchor> {
         let version = match value_of(map, VERSION) {
             Some(LoroValue::String(version)) => version.parse().ok()?,
             _ => self.version_0_4_0(id)?,
         };
         let then = self.at(&version).ok()?;
-        let start = position(&then, map, START)?;
-        let end = position(&then, map, END)?.max(start);
-        let range = TextRange::of(&then.get_text(TEXT).to_string(), start, end);
+        let (start, end) = positions(&then, map)?;
+        let range = TextRange::of(&then.get_text(TEXT).to_string(), start, end.max(start));
         Some(ThreadAnchor { version, range })
     }
 
@@ -936,14 +992,76 @@ fn value_of(map: &LoroMap, key: &str) -> Option<LoroValue> {
 /// The offset in the text of `doc` of the cursor that `thread` stores
 /// under `key`.
 fn position(doc: &LoroDoc, thread: &LoroMap, key: &str) -> Option<usize> {
+    let at = doc.get_cursor_pos(&cursor_of(thread, key)?).ok()?.current;
+    let after = at.pos + usize::from(at.side == Side::Right);
+    Some(after.min(doc.get_text(TEXT).len_unicode()))
+}
+
+fn positions(doc: &LoroDoc, thread: &LoroMap) -> Option<(usize, usize)> {
+    Some((position(doc, thread, START)?, position(doc, thread, END)?))
+}
+
+fn cursor_of(thread: &LoroMap, key: &str) -> Option<Cursor> {
     let LoroValue::Binary(bytes) = value_of(thread, key)? else {
         return None;
     };
-    let at = doc
-        .get_cursor_pos(&Cursor::decode(&bytes).ok()?)
-        .ok()?
-        .current;
-    Some(at.pos + usize::from(at.side == Side::Right))
+    Cursor::decode(&bytes).ok()
+}
+
+fn places(text: &str) -> impl Fn(usize) -> TextPosition {
+    let breaks = text.chars().enumerate().filter(|(_, c)| *c == '\n');
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(breaks.map(|(at, _)| at + 1))
+        .collect();
+    move |at| {
+        let line = starts.partition_point(|start| *start <= at) - 1;
+        TextPosition {
+            line,
+            character: at - starts[line],
+        }
+    }
+}
+
+fn mark_key(thread: ThreadId) -> String {
+    format!("thread:{thread}")
+}
+
+fn is_set(thread: &LoroMap, key: &str) -> bool {
+    matches!(value_of(thread, key), Some(LoroValue::Bool(true)))
+}
+
+fn marks(text: &LoroText) -> HashMap<String, Range<usize>> {
+    let mut ranges: HashMap<String, Range<usize>> = HashMap::new();
+    let mut at = 0;
+    for delta in text.to_delta() {
+        let TextDelta::Insert { insert, attributes } = delta else {
+            continue;
+        };
+        let end = at + insert.chars().count();
+        for key in attributes.into_iter().flat_map(HashMap::into_keys) {
+            ranges.entry(key).or_insert(at..end).end = end;
+        }
+        at = end;
+    }
+    ranges
+}
+
+/// The part of the range `mark` of `text` from the character of the
+/// start cursor of `thread` to the character of its end cursor. An end
+/// of `mark` stays where the text lacks the character of that cursor.
+///
+/// A mark also contains the text that a writer inserted at one of its
+/// ends before their replica had the mark.
+fn cut_to_cursors(text: &LoroText, thread: &LoroMap, mark: &Range<usize>) -> (usize, usize) {
+    let (start, end) = (mark.start, mark.end);
+    let character_of = |key: &str| cursor_of(thread, key).and_then(|cursor| cursor.id);
+    let is_at = |id: ID, at: &usize| {
+        let here = text.get_cursor(*at, Side::Left);
+        here.and_then(|cursor| cursor.id) == Some(id)
+    };
+    let first = character_of(START).and_then(|id| (start..end).find(|at| is_at(id, at)));
+    let last = character_of(END).and_then(|id| (start..end).rev().find(|at| is_at(id, at)));
+    (first.unwrap_or(start), last.map_or(end, |at| at + 1))
 }
 
 fn position_of(text: &str, of: &str) -> Result<usize, ReplaceError> {
@@ -972,10 +1090,7 @@ fn time(seconds: i64) -> String {
 }
 
 fn resolved_of(thread: &LoroMap) -> bool {
-    matches!(
-        thread.get(RESOLVED).and_then(|v| v.into_value().ok()),
-        Some(LoroValue::Bool(true))
-    )
+    is_set(thread, RESOLVED)
 }
 
 fn comments_of(thread: &LoroMap) -> Option<LoroList> {
@@ -1189,14 +1304,9 @@ impl Editor<'_> {
 
 impl Editor<'_> {
     fn commit(&mut self) {
-        let doc = &self.document.doc;
-        let (writers, peer) = (doc.get_map(WRITERS), doc.peer_id().to_string());
-        if writers.get(&peer).is_none() {
-            writers
-                .insert(&peer, self.writer.as_str())
-                .expect("a map accepts a value");
-        }
-        doc.commit();
+        self.document.record_writer(self.writer);
+        self.document.mark_open_threads_without_mark();
+        self.document.doc.commit();
         self.document.assert_writers();
     }
 

@@ -61,9 +61,7 @@ test("the spellcheck starts at the first edit of the reviewer", () => {
 test("a press on the text of a thread opens the thread, in a text that is not editable", () => {
   const thread: DocumentThread = {
     id: "40@2",
-    anchor: {
-      range: { start_line: 1, start_char: 5, end_line: 1, end_char: 13 },
-    },
+    anchor: { start_line: 1, start_char: 5, end_line: 1, end_char: 13 },
     resolved: false,
     comments: [
       { writer: "reviewer", created_at: "2026-01-01T00:00:00Z", body: "Why?" },

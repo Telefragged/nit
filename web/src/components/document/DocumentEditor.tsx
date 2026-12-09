@@ -211,9 +211,7 @@ export default function DocumentEditor({
   const marked =
     open && "range" in open
       ? open.range
-      : open && shownThread && "range" in shownThread.anchor
-        ? shownThread.anchor.range
-        : undefined;
+      : ((open && shownThread?.anchor) ?? undefined);
   const unsaved = useRef(false);
   const setUnsaved = useCallback((dirty: boolean) => {
     unsaved.current = dirty;
@@ -337,8 +335,8 @@ export default function DocumentEditor({
     const marks: RangeMark[] = [];
     const detached: DocumentThread[] = [];
     for (const thread of threads) {
-      if ("range" in thread.anchor)
-        marks.push({ range: thread.anchor.range, thread: thread.id });
+      if (thread.anchor)
+        marks.push({ range: thread.anchor, thread: thread.id });
       else detached.push(thread);
     }
     return { marks, detached };

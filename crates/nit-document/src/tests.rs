@@ -4,7 +4,7 @@ mod runs;
 mod stored;
 mod threads;
 
-use crate::{Document, Edit, TextRange, ThreadAnchor, Version, Writer};
+use crate::{Document, Edit, TextRange, ThreadAnchor, ThreadId, Version, Writer};
 
 fn fork(base: &Document, peer: u64) -> Document {
     Document::load(&base.save())
@@ -47,6 +47,18 @@ fn anchor_at(replica: &Document, version: &Version, start: usize, end: usize) ->
 
 fn anchor(replica: &Document, start: usize, end: usize) -> ThreadAnchor {
     anchor_at(replica, &replica.version(), start, end)
+}
+
+fn placed(replica: &Document, version: &Version) -> Vec<(ThreadId, Option<(usize, usize)>)> {
+    let text = replica.text_at(version).unwrap();
+    let threads = replica.open_threads_at(version).unwrap();
+    threads
+        .into_iter()
+        .map(|thread| {
+            let range = thread.anchor.map(|range| range.offsets_in(&text).unwrap());
+            (thread.id, range)
+        })
+        .collect()
 }
 
 fn written(text: &str) -> Document {

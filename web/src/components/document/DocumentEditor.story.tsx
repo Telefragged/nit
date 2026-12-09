@@ -145,9 +145,7 @@ const RICH =
 const THREADS: DocumentThread[] = [
   {
     id: "40@2",
-    anchor: {
-      range: { start_line: 3, start_char: 9, end_line: 3, end_char: 37 },
-    },
+    anchor: { start_line: 3, start_char: 9, end_line: 3, end_char: 37 },
     resolved: false,
     comments: [
       {
@@ -164,7 +162,7 @@ const THREADS: DocumentThread[] = [
   },
   {
     id: "52@2",
-    anchor: { line: 5 },
+    anchor: null,
     resolved: false,
     comments: [
       { writer: "reviewer", created_at: ago(25), body: "Add the status code." },
