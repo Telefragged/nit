@@ -170,15 +170,14 @@ type FloatingTarget = { range: CommentRange } | { thread: ThreadId };
  * dropped or pasted file uploads, and the reference that `onUpload`
  * resolves to, as Markdown, goes in.
  *
- * The text of each open thread of `threads` has an underline. A press in
+ * The text of each thread of `threads` has an underline. A press in
  * that text, or the caret in it, opens the thread: the text is marked,
  * and the thread floats below it with an editor for a reply. Ctrl+Alt+M
  * opens an editor for a comment on the selected text in the same place,
  * and so does the `c` key outside editable text. `onComment` starts the
  * thread, which stays open. A press outside the floating panel closes
- * it, after a confirmation when its editor has text. A resolved thread
- * has no mark. The open threads whose text is gone show below the
- * text. */
+ * it, after a confirmation when its editor has text. The threads whose
+ * text is gone show below the text. */
 export default function DocumentEditor({
   text,
   references,
@@ -205,7 +204,7 @@ export default function DocumentEditor({
   const target = floating?.target;
   const shownThread =
     target && "thread" in target
-      ? threads.find(({ id, resolved }) => id === target.thread && !resolved)
+      ? threads.find(({ id }) => id === target.thread)
       : undefined;
   const open = floating && !floating.leaving ? floating.target : null;
   const openThread = open && "thread" in open ? open.thread : null;
@@ -338,7 +337,6 @@ export default function DocumentEditor({
     const marks: RangeMark[] = [];
     const detached: DocumentThread[] = [];
     for (const thread of threads) {
-      if (thread.resolved) continue;
       if ("range" in thread.anchor)
         marks.push({ range: thread.anchor.range, thread: thread.id });
       else detached.push(thread);

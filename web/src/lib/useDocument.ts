@@ -24,7 +24,7 @@ export interface LiveDocument {
   version: Version | undefined;
   /** The versions of the document, the oldest first. */
   runs: readonly Run[];
-  /** The threads of the document, in the order of their ranges. */
+  /** The open threads of the document, in the order of their ranges. */
   threads: readonly DocumentThread[];
   /** The failure of the load, or null. */
   error: unknown;
@@ -33,7 +33,7 @@ export interface LiveDocument {
   /** Changes the text of the replica to `text`, as one splice, and posts
    * the edit. */
   edit: (text: string) => void;
-  /** The threads on the text at a version of the replica. */
+  /** The open threads on the text at a version of the replica. */
   threadsAt: (version: Version) => readonly DocumentThread[];
   /** Starts a thread with the comment `body` on a range of the source
    * of the text, or of the text at `version`, and posts the edit.
@@ -88,7 +88,7 @@ export function useDocument(number: number): LiveDocument {
           runs: keepIdentityWhenJsonEqual(was?.runs, replica.runs() as Run[]),
           threads: keepIdentityWhenJsonEqual(
             was?.threads,
-            replica.threads() as DocumentThread[],
+            replica.open_threads() as DocumentThread[],
           ),
         };
       });
@@ -188,7 +188,7 @@ export function useDocument(number: number): LiveDocument {
     (version: Version) =>
       loaded === undefined
         ? NO_THREADS
-        : ((live.current?.replica.threads(version) as
+        : ((live.current?.replica.open_threads(version) as
             DocumentThread[] | undefined) ?? NO_THREADS),
     [loaded],
   );

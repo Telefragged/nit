@@ -99,8 +99,9 @@ proptest! {
         prop_assert_eq!(a.text(), b.text());
         prop_assert_eq!(a.threads(), b.threads());
         let text = a.text();
-        let placed = a.threads_at(&a.version()).unwrap();
-        prop_assert_eq!(placed.len(), a.threads().len());
+        let placed = a.open_threads_at(&a.version()).unwrap();
+        let open = a.threads().iter().filter(|thread| !thread.resolved).count();
+        prop_assert_eq!(placed.len(), open);
         for thread in placed {
             let (start, end) = thread.anchor.offsets_in(&text).unwrap();
             prop_assert!(start <= end);
@@ -126,7 +127,7 @@ proptest! {
         let [a, b] = &mut replicas;
         sync(a, b);
         sync(b, a);
-        let thread = a.threads_at(&a.version()).unwrap().into_iter().find(|thread| thread.id == id).unwrap();
+        let thread = a.open_threads_at(&a.version()).unwrap().into_iter().find(|thread| thread.id == id).unwrap();
         let (start, end) = thread.anchor.offsets_in(&a.text()).unwrap();
         let text: String = a.text().chars().skip(start).take(end - start).collect();
         prop_assert_eq!(text, "XYZ");
@@ -202,7 +203,7 @@ fn a_thread_of_an_older_version_is_on_the_text_of_that_version() {
     let placed = |version: &crate::Version| -> Vec<(ThreadId, (usize, usize))> {
         let text = replica.text_at(version).unwrap();
         replica
-            .threads_at(version)
+            .open_threads_at(version)
             .unwrap()
             .into_iter()
             .map(|thread| (thread.id, thread.anchor.offsets_in(&text).unwrap()))
@@ -216,7 +217,7 @@ fn a_thread_of_an_older_version_is_on_the_text_of_that_version() {
     assert_eq!(placed(&old), [(on_two, (4, 7))]);
 
     let unknown: crate::Version = "9@9".parse().unwrap();
-    assert!(replica.threads_at(&unknown).is_err());
+    assert!(replica.open_threads_at(&unknown).is_err());
     let on_unknown = ThreadAnchor {
         version: unknown,
         range: TextRange::of("x", 0, 1),
@@ -303,7 +304,7 @@ fn a_thread_on_removed_text_has_an_empty_range() {
         .unwrap();
     replica.editor(Writer::Author).splice(3, 5, "").unwrap();
     let [thread] = replica
-        .threads_at(&replica.version())
+        .open_threads_at(&replica.version())
         .unwrap()
         .try_into()
         .unwrap();
@@ -316,6 +317,30 @@ fn a_thread_on_removed_text_has_an_empty_range() {
     );
     let [stored] = replica.threads().try_into().unwrap();
     assert_eq!(stored.anchor, two);
+}
+
+#[test]
+fn open_threads_at_has_a_thread_until_a_writer_resolves_it() {
+    let mut replica = written("one two three\n");
+    let two = anchor(&replica, 4, 7);
+    let id = replica
+        .editor(Writer::Reviewer)
+        .comment(&two, "why two?")
+        .unwrap();
+    let before = replica.version();
+    let open = |replica: &Document, version: &crate::Version| -> Vec<ThreadId> {
+        let threads = replica.open_threads_at(version).unwrap();
+        threads.into_iter().map(|thread| thread.id).collect()
+    };
+    assert_eq!(open(&replica, &before), [id]);
+
+    let mut resolve = |resolved| {
+        let mut author = replica.editor(Writer::Author);
+        author.reply(id, "", Some(resolved)).unwrap();
+        (open(&replica, &replica.version()), open(&replica, &before))
+    };
+    assert_eq!(resolve(true), (vec![], vec![]));
+    assert_eq!(resolve(false), (vec![id], vec![id]));
 }
 
 #[test]
@@ -382,7 +407,7 @@ fn a_thread_of_nit_0_4_0_is_on_the_text_before_it() {
     let [thread] = replica.threads().try_into().unwrap();
     assert_eq!(thread.anchor, anchor_at(&replica, &before, 4, 7));
     let [placed] = replica
-        .threads_at(&replica.version())
+        .open_threads_at(&replica.version())
         .unwrap()
         .try_into()
         .unwrap();

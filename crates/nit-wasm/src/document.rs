@@ -122,22 +122,26 @@ impl DocumentReplica {
         self.document.editor(Writer::Reviewer).set_text(text);
     }
 
-    /// The threads of the document, in the order of their ranges: a
-    /// `Thread<ThreadId, FileAnchor>[]`. The anchor of each is the range
-    /// of its text in the source, or its line when the text is gone.
-    /// With `version`, the threads on the text at that version.
+    /// The open threads of the document, in the order of their ranges:
+    /// a `Thread<ThreadId, FileAnchor>[]`. The anchor of each is the
+    /// range of its text in the source, or its line when the text is
+    /// gone. With `version`, the open threads on the text at that
+    /// version.
     ///
     /// # Errors
     ///
     /// When `version` is not a version of this replica, or the threads
     /// fail to serialize.
-    pub fn threads(&self, version: Option<String>) -> Result<JsValue, JsValue> {
+    pub fn open_threads(&self, version: Option<String>) -> Result<JsValue, JsValue> {
         let version = match version {
             Some(version) => parsed(&version)?,
             None => self.document.version(),
         };
         let text = self.document.text_at(&version).map_err(|e| error(&e))?;
-        let threads = self.document.threads_at(&version).map_err(|e| error(&e))?;
+        let threads = self
+            .document
+            .open_threads_at(&version)
+            .map_err(|e| error(&e))?;
         let threads: Vec<Thread<ThreadId, FileAnchor>> = threads
             .into_iter()
             .map(|thread| Thread {
