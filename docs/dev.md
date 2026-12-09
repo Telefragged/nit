@@ -7,6 +7,8 @@ This page has the rules for every change. Each area has its own page:
 - `releases.md`: the public contract, the release check, and releases.
 - `design-review-guide.md`: the design anti-patterns to catch in a design
   review.
+- `subsystems.md`: how a part of nit with a concept and a state of its
+  own is built as a crate.
 
 ## Verification
 

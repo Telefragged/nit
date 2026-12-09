@@ -99,3 +99,6 @@ trailer carries identity across rewrites.
   - `releases.md` — the public contract, the release check, and releases
   - `design-review-guide.md` — design anti-patterns to catch when reviewing
     code, with bad-vs-good examples — read before a design review
+  - `subsystems.md`: how a part of nit with a concept and a state of
+    its own is built as a crate. Read it before you add a crate, or
+    code for such a concept in `crates/nit`
