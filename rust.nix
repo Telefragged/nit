@@ -19,61 +19,6 @@ let
   # Pin rustc from rust-toolchain.toml so nix and rustup builds match.
   toolchainFor = p: p.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
-  # Rustdoc, run from inside the crate's own build. nextest runs every
-  # test kind but the doc examples, and no build runs rustdoc at all:
-  # buildRustCrate drives rustc directly, so nothing extracts the
-  # examples from doc-comments or resolves the intra-doc links between
-  # them. But the flags that rustdoc needs are the ones the lib build
-  # just used, and build-crate.nix leaves them in the shell that runs
-  # `postBuild` — so re-run the compiler it already configured, one flag
-  # different. Gated on `buildTests`, so it runs in the test build, whose
-  # dependency set includes the dev-dependencies that cargo also links
-  # into doc examples. `docTests` is false for a cdylib, which has no rlib for an
-  # example to link against — cargo skips its doc tests for the same
-  # reason, but still documents it.
-  rustdocPostBuild = docTests: ''
-    # Every other variable read here would fail the rustdoc calls loudly
-    # if it went away; an unset $buildTests would just skip them forever,
-    # so make that case an error instead.
-    : "''${buildTests?buildRustCrate no longer sets buildTests}"
-    if [ -n "$buildTests" ]; then
-      docLib="$LIB_PATH"
-      [ -e "$docLib" ] || docLib=src/lib.rs
-      if [ -e "$docLib" ]; then
-        docOpts=""
-        for opt in $LIB_RUSTC_OPTS; do
-          case "$opt" in
-            --remap-path-prefix=*) ;;
-            *) docOpts="$docOpts $opt" ;;
-          esac
-        done
-        # Rendering the docs is what resolves every intra-doc link, so a
-        # broken or private one is a rustdoc lint here — denied by the
-        # `[workspace.lints]` flags already in $LIB_RUSTC_OPTS.
-        # No $EXTRA_LIB: a crate is not an extern of its own docs.
-        rustdoc "$docLib" \
-          --crate-name "$CRATE_NAME" \
-          --out-dir target/doc \
-          --cap-lints "$CAP_LINTS" \
-          --color always \
-          -L dependency=target/deps \
-          $docOpts $LINK $BUILD_OUT_DIR $EXTRA_FEATURES
-        ${lib.optionalString docTests ''
-          echo "Doc-testing $CRATE_NAME ($docLib)"
-          # $EXTRA_LIB is the --extern for this crate's own rlib, built
-          # by build_lib before the --test pass; the rest is verbatim
-          # what build_lib passes rustc.
-          rustdoc --test "$docLib" \
-            --crate-name "$CRATE_NAME" \
-            --cap-lints "$CAP_LINTS" \
-            --color always \
-            -L dependency=target/deps \
-            $docOpts $EXTRA_LIB $LINK $BUILD_OUT_DIR $EXTRA_FEATURES
-        ''}
-      fi
-    fi
-  '';
-
   cargoToml = fromTOML (builtins.readFile ./Cargo.toml);
 
   cargoPkgs = if stdenv.hostPlatform.isLinux then pkgsStatic else pkgs;
@@ -81,32 +26,24 @@ let
 
   buildRustCrateForPkgs =
     p:
-    let
-      base = p.buildRustCrate.override {
-        rustc = cargoToolchain;
-        cargo = cargoToolchain;
-        clippy = cargoToolchain;
-        # buildRustCrate defaults to codegen-units=1 (serial codegen),
-        # ~3x slower per crate than cargo's release default. Match cargo.
-        defaultCodegenUnits = 16;
-      };
-    in
-    crate:
-    let
-      drv = base crate;
-    in
-    if crate ? sha256 then
-      drv
-    else
-      drv.override (_: {
-        postBuild = rustdocPostBuild (lib.elem "lib" (crate.type or [ "lib" ]));
-      });
+    p.buildRustCrate.override {
+      rustc = cargoToolchain;
+      cargo = cargoToolchain;
+      clippy = cargoToolchain;
+      # buildRustCrate defaults to codegen-units=1 (serial codegen),
+      # ~3x slower per crate than cargo's release default. Match cargo.
+      defaultCodegenUnits = 16;
+    };
 
   crate2nixConfig.localCrates = {
     lints = "cargo";
-    checks.clippy = {
-      enable = true;
-      tests = true;
+    checks = {
+      clippy = {
+        enable = true;
+        tests = true;
+      };
+      docs.enable = true;
+      doctests.enable = true;
     };
   };
 in
@@ -122,37 +59,23 @@ rec {
   # pkgsStatic and builds natively.
   cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit buildRustCrateForPkgs crate2nixConfig; };
 
+  tsNix = cargoNix.override { rootFeatures = [ "ts" ]; };
+
   # The crate2nix checks of each member. nit-types and nit-document have
   # code behind the `ts` feature, so their checks enable it.
   checks =
     let
       hasTs = name: _: lib.hasPrefix "nit-types-" name || lib.hasPrefix "nit-document-" name;
-      tsNix = cargoNix.override { rootFeatures = [ "ts" ]; };
     in
     cargoNix.allWorkspaceMembersChecks.checks
     // lib.filterAttrs hasTs tsNix.allWorkspaceMembersChecks.checks;
 
-  # The test targets of workspace members, compiled but not run. One call
-  # evaluates each crate that the members share once. `testBuildOnly`, the
-  # public attribute of crate2nix, renames the test binaries, so this uses
-  # `internal`.
-  testBuilds =
-    features: packageIds:
-    let
-      crates = cargoNix.internal.builtRustCratesForRoots {
-        inherit features packageIds;
-        runTests = true;
-        buildRustCrateForPkgsFunc = buildRustCrateForPkgs;
-      };
-    in
-    lib.mapAttrs (
-      _: crate:
-      crate.override (_: {
-        buildTests = true;
-      })
-    ) crates;
-  tests = testBuilds [ "default" ] (lib.attrNames cargoNix.workspaceMembers);
-  tsTests = testBuilds [ "ts" ] [ "nit-types" "nit-document" ];
+  # The test targets of a workspace member, compiled but not run. The
+  # doctests check runs the same build, so the tests compile once.
+  testBuild =
+    cargoNix: packageId: cargoNix.allWorkspaceMembersChecks.checks."${packageId}-doctests".testCrate;
+  libTest =
+    build: "${build}/tests/${lib.replaceStrings [ "-" ] [ "_" ] build.libName}-${build.metadata}";
 
   # The workspace that `cargoMetadata`, the test runs and the `hakari`
   # check load: the manifests, the lock file, the configs in `.config`,
@@ -199,8 +122,7 @@ rec {
   nextest =
     packageId:
     let
-      build = tests.${packageId};
-      libTest = "${build}/tests/${lib.replaceStrings [ "-" ] [ "_" ] build.libName}-${build.metadata}";
+      build = testBuild cargoNix packageId;
     in
     stdenvNoCC.mkDerivation {
       name = "nextest-${packageId}";
@@ -211,8 +133,8 @@ rec {
       ];
       RUST_BACKTRACE = 1;
       buildPhase = ''
-        jq --arg pkg ${packageId} --arg dir ${build}/tests --arg lib ${libTest} \
-          --arg target "$PWD/target" '
+        jq --arg pkg ${packageId} --arg dir ${build}/tests \
+          --slurpfile tests ${build}/tests.json --arg target "$PWD/target" '
           (.packages[] | select(.name == $pkg)) as $p
           | {
               "rust-build-meta": {
@@ -225,6 +147,9 @@ rec {
                 $p.targets[]
                 | select(.test)
                 | (if any(.kind[]; test("lib$")) then "lib" else .kind[0] end) as $kind
+                | {name, kind: $kind} as $target
+                | ([$tests[0] | to_entries[] | select(.value == $target) | .key][0]
+                    // error("no test binary for \($target)")) as $file
                 | {
                     "binary-id": (
                       if $kind == "lib" then $pkg
@@ -233,7 +158,7 @@ rec {
                     "binary-name": .name,
                     "package-id": $p.id,
                     kind: $kind,
-                    "binary-path": (if $kind == "lib" then $lib else "\($dir)/\(.name)" end),
+                    "binary-path": "\($dir)/\($file)",
                     "build-platform": "target"
                   };
                 ."binary-id")
@@ -258,9 +183,7 @@ rec {
     packageId:
     runCommand "${packageId}-wire-types.gen.ts" { nativeBuildInputs = [ prettier ]; } ''
       TS_RS_LARGE_INT=number TYPES_GEN_OUT="$PWD/types.gen.ts" \
-        ${tsTests.${packageId}}/tests/${
-          lib.replaceStrings [ "-" ] [ "_" ] packageId
-        }-* --exact export::write_wire_types
+        ${libTest (testBuild tsNix packageId)} --exact export::write_wire_types
       prettier --write types.gen.ts
       mv types.gen.ts $out
     '';
@@ -268,7 +191,7 @@ rec {
   documentTypes = wireTypesOf "nit-document";
 
   contract = runCommand "nit-contract" { } ''
-    CONTRACT_OUT=$out ${tests.nit}/tests/nit-* --exact contract::write_contract --ignored
+    CONTRACT_OUT=$out ${libTest (testBuild cargoNix "nit")} --exact contract::write_contract --ignored
   '';
 
   # The shared change fold compiled to WebAssembly: the crate2nix build of

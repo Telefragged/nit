@@ -185,8 +185,6 @@
             buildPhase = "HOME=$TMPDIR treefmt --ci --tree-root .";
             installPhase = "touch $out";
           };
-          # Rustdoc runs in the test build (rustdocPostBuild in rust.nix): the
-          # docs render and the doc tests run.
           test = rust.nextest "nit";
           # Build and round-trip-test nit-types with NO optional features —
           # the no-feature baseline an optional feature (the server's

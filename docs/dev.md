@@ -21,11 +21,10 @@ Checks verify a change, not a green build — `nix build` skips tests
   Rust validators (`test`, `test-nit-types`, `test-nit-wasm`) and the web
   validators (`web-lint`, `web-test`, `web-screenshots`, `web-gallery`). Each crate
   of ours has two clippy checks under `-D warnings`: `<crate>-clippy` for the
-  library and the binaries, and `<crate>-clippyTests` for the test targets. The
-  `test*` checks run rustdoc over the crate, so a doc test failure or a broken
-  intra-doc link fails there. `web-screenshots` runs the screenshot harness
-  against the nix browsers, so a driver/npm-pin skew fails here. Run
-  one alone with `nix build .#checks.<system>.test` or
+  library and the binaries, and `<crate>-clippyTests` for the test targets.
+  `<crate>-docs` fails on a broken intra-doc link, and `<crate>-doctests` runs
+  the doc tests. `web-screenshots` runs the screenshot harness against the nix
+  browsers, so a driver/npm-pin skew fails here. Run one alone with `nix build .#checks.<system>.test` or
   `.#checks.<system>.web-test`.
 - `scripts/check-commits.sh <base>`: runs `nix flake check` on every
   commit in `<base>..HEAD`, 8 at a time. CI runs the same checks on every
