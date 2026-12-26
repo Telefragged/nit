@@ -79,12 +79,7 @@ let
   cargoPkgs = if stdenv.hostPlatform.isLinux then pkgsStatic else pkgs;
   cargoToolchain = toolchainFor cargoPkgs.buildPackages;
 
-  # Our own crates (local `src`, not a crates.io `sha256`) compile with
-  # clippy-driver under Cargo.toml's `[workspace.lints]`; deps stay plain.
   buildRustCrateForPkgs =
-    let
-      lints = cargoToml.workspace.lints;
-    in
     p:
     let
       base = p.buildRustCrate.override {
@@ -104,10 +99,16 @@ let
       drv
     else
       drv.override (_: {
-        useClippy = true;
-        inherit lints;
         postBuild = rustdocPostBuild (lib.elem "lib" (crate.type or [ "lib" ]));
       });
+
+  crate2nixConfig.localCrates = {
+    lints = "cargo";
+    checks.clippy = {
+      enable = true;
+      tests = true;
+    };
+  };
 in
 rec {
   inherit (cargoToml.workspace.package) version;
@@ -119,7 +120,17 @@ rec {
   # On Linux every crate links statically against musl, as the release
   # binary does, so the checks test what ships. Darwin has no
   # pkgsStatic and builds natively.
-  cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit buildRustCrateForPkgs; };
+  cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit buildRustCrateForPkgs crate2nixConfig; };
+
+  # The crate2nix checks of each member. nit-types and nit-document have
+  # code behind the `ts` feature, so their checks enable it.
+  checks =
+    let
+      hasTs = name: _: lib.hasPrefix "nit-types-" name || lib.hasPrefix "nit-document-" name;
+      tsNix = cargoNix.override { rootFeatures = [ "ts" ]; };
+    in
+    cargoNix.allWorkspaceMembersChecks.checks
+    // lib.filterAttrs hasTs tsNix.allWorkspaceMembersChecks.checks;
 
   # The test targets of workspace members, compiled but not run. One call
   # evaluates each crate that the members share once. `testBuildOnly`, the
