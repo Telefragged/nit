@@ -121,18 +121,27 @@ rec {
   # pkgsStatic and builds natively.
   cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit buildRustCrateForPkgs; };
 
-  # The test targets of a workspace member, compiled but not run.
-  # crate2nix exposes this build only through `internal`.
-  testBuild =
-    packageId: features:
-    (cargoNix.internal.builtRustCratesWithFeatures {
-      inherit packageId features;
-      runTests = true;
-      buildRustCrateForPkgsFunc = buildRustCrateForPkgs;
-    }).crates.${packageId}.override
-      (_: {
+  # The test targets of workspace members, compiled but not run. One call
+  # evaluates each crate that the members share once. `testBuildOnly`, the
+  # public attribute of crate2nix, renames the test binaries, so this uses
+  # `internal`.
+  testBuilds =
+    features: packageIds:
+    let
+      crates = cargoNix.internal.builtRustCratesForRoots {
+        inherit features packageIds;
+        runTests = true;
+        buildRustCrateForPkgsFunc = buildRustCrateForPkgs;
+      };
+    in
+    lib.mapAttrs (
+      _: crate:
+      crate.override (_: {
         buildTests = true;
-      });
+      })
+    ) crates;
+  tests = testBuilds [ "default" ] (lib.attrNames cargoNix.workspaceMembers);
+  tsTests = testBuilds [ "ts" ] [ "nit-types" "nit-document" ];
 
   # The workspace that `cargoMetadata`, the test runs and the `hakari`
   # check load: the manifests, the lock file, the configs in `.config`,
@@ -179,8 +188,8 @@ rec {
   nextest =
     packageId:
     let
-      tests = testBuild packageId [ "default" ];
-      libTest = "${tests}/tests/${lib.replaceStrings [ "-" ] [ "_" ] tests.libName}-${tests.metadata}";
+      build = tests.${packageId};
+      libTest = "${build}/tests/${lib.replaceStrings [ "-" ] [ "_" ] build.libName}-${build.metadata}";
     in
     stdenvNoCC.mkDerivation {
       name = "nextest-${packageId}";
@@ -191,7 +200,7 @@ rec {
       ];
       RUST_BACKTRACE = 1;
       buildPhase = ''
-        jq --arg pkg ${packageId} --arg dir ${tests}/tests --arg lib ${libTest} \
+        jq --arg pkg ${packageId} --arg dir ${build}/tests --arg lib ${libTest} \
           --arg target "$PWD/target" '
           (.packages[] | select(.name == $pkg)) as $p
           | {
@@ -238,7 +247,7 @@ rec {
     packageId:
     runCommand "${packageId}-wire-types.gen.ts" { nativeBuildInputs = [ prettier ]; } ''
       TS_RS_LARGE_INT=number TYPES_GEN_OUT="$PWD/types.gen.ts" \
-        ${testBuild packageId [ "ts" ]}/tests/${
+        ${tsTests.${packageId}}/tests/${
           lib.replaceStrings [ "-" ] [ "_" ] packageId
         }-* --exact export::write_wire_types
       prettier --write types.gen.ts
@@ -248,7 +257,7 @@ rec {
   documentTypes = wireTypesOf "nit-document";
 
   contract = runCommand "nit-contract" { } ''
-    CONTRACT_OUT=$out ${testBuild "nit" [ "default" ]}/tests/nit-* --exact contract::write_contract --ignored
+    CONTRACT_OUT=$out ${tests.nit}/tests/nit-* --exact contract::write_contract --ignored
   '';
 
   # The shared change fold compiled to WebAssembly: the crate2nix build of
