@@ -35,13 +35,14 @@ let
     buildRustCrateForPkgs =
       p:
       p.buildRustCrate.override {
-        # buildRustCrate defaults to codegen-units=1 (serial codegen),
-        # ~3x slower per crate than cargo's release default. Match cargo.
-        defaultCodegenUnits = 16;
         # The build script of wasm-bindgen enables externref by the target
         # features.
         defaultTargetCfgFromRustc = p.stdenv.hostPlatform.isWasm;
       };
+    # Cargo's release profile has 16 codegen units. buildRustCrate
+    # compiles with 1 by default, which takes about 3 times as long.
+    applyCargoProfiles = true;
+    cargoProfileDefaults = true;
     localCrates = {
       lints = "cargo";
       checks = {
