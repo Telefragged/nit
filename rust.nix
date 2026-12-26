@@ -22,29 +22,46 @@ let
   cargoToml = fromTOML (builtins.readFile ./Cargo.toml);
 
   cargoPkgs = if stdenv.hostPlatform.isLinux then pkgsStatic else pkgs;
-  cargoToolchain = toolchainFor cargoPkgs.buildPackages;
 
-  buildRustCrateForPkgs =
-    p:
-    p.buildRustCrate.override {
-      rustc = cargoToolchain;
-      cargo = cargoToolchain;
-      clippy = cargoToolchain;
-      # buildRustCrate defaults to codegen-units=1 (serial codegen),
-      # ~3x slower per crate than cargo's release default. Match cargo.
-      defaultCodegenUnits = 16;
-    };
-
-  crate2nixConfig.localCrates = {
-    lints = "cargo";
-    checks = {
-      clippy = {
-        enable = true;
-        tests = true;
+  crate2nixConfig = {
+    # With rust-src in the sysroot, rustc writes its store path into
+    # std's panic locations, and the server binary embeds the wasm.
+    toolchain.package =
+      p:
+      if p.stdenv.targetPlatform.isWasm then
+        (toolchainFor p).override { extensions = [ ]; }
+      else
+        toolchainFor p;
+    buildRustCrateForPkgs =
+      p:
+      p.buildRustCrate.override {
+        # buildRustCrate defaults to codegen-units=1 (serial codegen),
+        # ~3x slower per crate than cargo's release default. Match cargo.
+        defaultCodegenUnits = 16;
+        # The build script of wasm-bindgen enables externref by the target
+        # features.
+        defaultTargetCfgFromRustc = p.stdenv.hostPlatform.isWasm;
       };
-      docs.enable = true;
-      doctests.enable = true;
+    localCrates = {
+      lints = "cargo";
+      checks = {
+        clippy = {
+          enable = true;
+          tests = true;
+        };
+        docs.enable = true;
+        doctests.enable = true;
+      };
     };
+    # getrandom selects its JavaScript backend by this cfg.
+    crates.getrandom =
+      { lib, pkgs, ... }:
+      {
+        extraRustcOpts = lib.optionals pkgs.stdenv.hostPlatform.isWasm [
+          "--cfg"
+          ''getrandom_backend=\"wasm_js\"''
+        ];
+      };
   };
 in
 rec {
@@ -57,7 +74,7 @@ rec {
   # On Linux every crate links statically against musl, as the release
   # binary does, so the checks test what ships. Darwin has no
   # pkgsStatic and builds natively.
-  cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit buildRustCrateForPkgs crate2nixConfig; };
+  cargoNix = cargoPkgs.callPackage ./Cargo.nix { inherit crate2nixConfig; };
 
   tsNix = cargoNix.override { rootFeatures = [ "ts" ]; };
 
@@ -201,46 +218,7 @@ rec {
   wasm =
     let
       wasmPkgs = pkgs.pkgsCross.wasm32-unknown-none;
-      # With rust-src in the sysroot, rustc writes its store path into
-      # std's panic locations, and the server binary embeds this wasm.
-      rustToolchain = cargoToolchain.override { extensions = [ ]; };
-      cargoNixWasm = wasmPkgs.callPackage ./Cargo.nix {
-        # The proc-macros and build scripts run on the build platform, so
-        # they reuse the derivations of the host build.
-        buildRustCrateForPkgs =
-          p:
-          if !p.stdenv.hostPlatform.isWasm then
-            buildRustCrateForPkgs p
-          else
-            crate:
-            p.buildRustCrate.override
-              {
-                rustc = rustToolchain;
-                cargo = rustToolchain;
-                defaultCodegenUnits = 16;
-              }
-              (
-                crate
-                # getrandom selects its JavaScript backend by this cfg.
-                // lib.optionalAttrs (crate.crateName == "getrandom") {
-                  extraRustcOpts = (crate.extraRustcOpts or [ ]) ++ [
-                    "--cfg"
-                    ''getrandom_backend=\"wasm_js\"''
-                  ];
-                }
-                // {
-                  # buildRustCrate leaves CARGO_CFG_TARGET_FEATURE unset, so
-                  # without this, wasm-bindgen's build script disables the
-                  # externref support that rustc enables on wasm32.
-                  preConfigure = ''
-                    export CARGO_CFG_TARGET_FEATURE=$(
-                      rustc --print cfg --target ${p.stdenv.hostPlatform.rust.rustcTarget} |
-                        sed -n 's/^target_feature="\(.*\)"$/\1/p' | paste -sd, -
-                    )
-                  '';
-                }
-              );
-      };
+      cargoNixWasm = wasmPkgs.callPackage ./Cargo.nix { inherit crate2nixConfig; };
     in
     runCommand "nit-wasm-pkg" { nativeBuildInputs = [ wasm-bindgen-cli ]; } ''
       wasm-bindgen ${cargoNixWasm.workspaceMembers."nit-wasm".build.lib}/lib/nit_wasm-*.wasm \
