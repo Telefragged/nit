@@ -7,6 +7,12 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The source of pkgs.buildRustCrate. Its version must equal that of
+    # pkgs.crate2nix, which generates Cargo.nix.
+    crate2nix = {
+      url = "github:nix-community/crate2nix/0.16.0";
+      flake = false;
+    };
   };
 
   outputs =
@@ -14,6 +20,7 @@
       self,
       nixpkgs,
       rust-overlay,
+      crate2nix,
     }:
     let
       systems = [
@@ -30,6 +37,10 @@
             inherit system;
             overlays = [
               rust-overlay.overlays.default
+              # The checks of crate2nix need its variant of buildRustCrate.
+              (final: _: {
+                buildRustCrate = (import "${crate2nix}/nix/build-rust-crate" { }).buildRustCrateForPkgs final;
+              })
               # Build the npm-deps prefetcher with the pinned toolchain, so
               # the build closure contains one rustc. cargo-auditable is
               # built with the stock rustc, so auditable is off.
@@ -91,7 +102,7 @@
               # flake checks (.config/nextest.toml).
               cargo-nextest
               # Regenerates Cargo.nix
-              crate2nix
+              pkgs.crate2nix
               # Regenerates crates/workspace-hack (docs/generated.md).
               cargo-hakari
 
@@ -164,11 +175,8 @@
           # Compile the WebAssembly fold — surfaces a wasm32 build break or a
           # wasm-bindgen version skew independently of the web build.
           wasm-build = rust.wasm;
-          # `wasm-build` compiles nit-wasm without clippy and runs no tests.
-          # Built here for the host target to put it under clippy like every
-          # other crate and to run its unit tests; its lib has no
-          # `cfg(target_arch)` branch, so the host build covers the same code
-          # wasm32 compiles.
+          # The host build of nit-wasm covers the code that wasm32 compiles,
+          # because its lib has no `cfg(target_arch)` branch.
           test-nit-wasm = rust.nextest "nit-wasm";
           treefmt = pkgs.stdenvNoCC.mkDerivation {
             name = "treefmt-check";
@@ -177,9 +185,8 @@
             buildPhase = "HOME=$TMPDIR treefmt --ci --tree-root .";
             installPhase = "touch $out";
           };
-          # Also clippy-checks the test targets (lib/bins are linted in every
-          # build). Rustdoc runs in the same build (rustdocPostBuild in
-          # rust.nix): the docs render and the doc tests run.
+          # Rustdoc runs in the test build (rustdocPostBuild in rust.nix): the
+          # docs render and the doc tests run.
           test = rust.nextest "nit";
           # Build and round-trip-test nit-types with NO optional features —
           # the no-feature baseline an optional feature (the server's
@@ -214,6 +221,7 @@
             installPhase = "touch $out";
           };
         }
+        // rust.checks
         // web.checks
       );
 
